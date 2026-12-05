@@ -1,12 +1,13 @@
 /**
- * @zhai 正文令牌：识别用户手写的资源引用，拆出行号并支持按位置切分与重建文本。
- * 复用约定：令牌不参与资源解析，只用于识别与定位；替换与剥离共用同一份下标推进规则。
+ * 存储根别名正文令牌：识别用户手写的 `@zhai` / `@images` 引用，拆出行号并支持按位置切分与重建文本。
+ * 复用约定：令牌不参与资源解析，只用于识别与定位；替换与剥离共用同一份下标推进规则；
+ * `relative` 一律输出存储根相对路径，`@images` 的引用补回 images/ 前缀。
  * 关键约束：空段、`.`、`..` 与含冒号的段一律拒绝，避免拼出跳出存储根的路径；
  * 行号限定安全整数，倒序范围同样拒绝。
  */
 
-/** 正文令牌：`@zhai` + 一个分隔符起头，遇到空白、引号、尖括号与常见中英文标点即止 */
-export const ZHAI_TOKEN_PATTERN = /@zhai[\\/][^\s<>"'`，。；、！？（）【】「」『』]+/gu
+/** 正文令牌：`@zhai` 或 `@images` + 一个分隔符起头，遇到空白、引号、尖括号与常见中英文标点即止 */
+export const ZHAI_TOKEN_PATTERN = /@(?:zhai|images)[\\/][^\s<>"'`，。；、！？（）【】「」『』]+/gu
 
 /** 令牌解析结果：存储根相对路径与行范围（单行时首尾相同） */
 export interface ZhaiTarget {
@@ -17,10 +18,11 @@ export interface ZhaiTarget {
 
 /** 解析单个令牌：拆出行号并逐段校验 */
 export function parseZhaiTarget(token: string): ZhaiTarget | null {
-    if (!/^@zhai[\\/]/u.test(token)) {
+    const prefix = /^@(zhai|images)[\\/]/u.exec(token)
+    if (prefix === null) {
         return null
     }
-    const matched = /^(.*?)(?::(\d+)(?:-(\d+))?)?$/u.exec(token.slice('@zhai'.length + 1))
+    const matched = /^(.*?)(?::(\d+)(?:-(\d+))?)?$/u.exec(token.slice(prefix[0].length))
     if (matched === null) {
         return null
     }
@@ -38,7 +40,8 @@ export function parseZhaiTarget(token: string): ZhaiTarget | null {
     ) {
         return null
     }
-    return { relative: segments.join('/'), startLine: start, endLine: end }
+    const relative = prefix[1] === 'images' ? `images/${segments.join('/')}` : segments.join('/')
+    return { relative, startLine: start, endLine: end }
 }
 
 /** 令牌命中：保留原始位置，便于调用方按需替换或剥离 */

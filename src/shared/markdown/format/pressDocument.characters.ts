@@ -135,7 +135,7 @@ function parseCharacters(text: string): CharacterCard[] {
             arc: values.get('弧线') ?? '',
             relation: values.get('关系') ?? '',
             portraits: [],
-            // 封面只存媒体 id：图片本体在 imagegen/ 下，URL 由宿主按会话签发，不能写进文档；
+            // 封面只存媒体 id：图片本体在 images/imagegen/ 下，URL 由宿主按会话签发，不能写进文档；
             // 出处类别由媒体索引判定，文档侧只校验格式，非媒体 id（历史命名或手改值）一律清空
             coverPortraitId: isMediaId(coverId) ? coverId : null,
             portraitStyle: toPortraitStyle(values.get('画风')),

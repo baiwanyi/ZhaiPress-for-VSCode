@@ -19,7 +19,7 @@ import type {
     WechatMaterialSummary,
     WechatMaterialUploadResult,
 } from '@shared/types/wechat'
-import { isZhaiPath, readZhaiRelativePath } from '@shared/utils/zhaiPath'
+import { isImagesPath, isZhaiPath, readStorageRelativePath } from '@shared/utils/zhaiPath'
 import { uploadWechatImageMaterial } from './client'
 import { findWechatAccount } from './db/accountRepository'
 import {
@@ -97,14 +97,14 @@ export function locateWechatImage(imageUrl: string, sourcePath: string | null, r
     }
 
     const root = path.resolve(rootPath)
-    // 存储根引用（@zhai/…）：前缀后即相对存储根路径，越界校验已由 readZhaiRelativePath 完成。
-    // 媒体库与在线图库插入正文的就是这一形态，缺了这段分支，推送时会被当成相对图文目录的路径而判「未上传」。
-    if (isZhaiPath(trimmed)) {
-        const zhaiRelative = readZhaiRelativePath(trimmed)
-        if (zhaiRelative === null) {
-            return { kind: 'invalid', reason: '@zhai 引用路径非法，未上传' }
-        }
-        return { kind: 'local', filePath: path.join(root, ...zhaiRelative.split('/')) }
+    // 存储根别名（@zhai/…、@images/…）：前缀后即相对存储根路径，越界校验已由 zhaiPath 完成。
+    // 生图、在线图库与上传插入正文的就是这一形态，缺了这段分支会被当成相对图文目录路径而判「未上传」。
+    const aliasRelative = readStorageRelativePath(trimmed)
+    if (aliasRelative !== null) {
+        return { kind: 'local', filePath: path.join(root, ...aliasRelative.split('/')) }
+    }
+    if (isZhaiPath(trimmed) || isImagesPath(trimmed)) {
+        return { kind: 'invalid', reason: '存储根引用路径非法，未上传' }
     }
     // 去掉查询串与锚点（?raw=1、#preview），再解码 %20 之类的转义
     const withoutQuery = trimmed.split(/[?#]/)[0] ?? ''

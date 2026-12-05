@@ -862,7 +862,7 @@ export function isPressLoreId(value: unknown): value is string {
 /** 角色设定图：宿主生成并落盘后回传的图片信息 */
 export interface CharacterPortrait {
     id: string
-    /** 相对存储根的路径，形如 imagegen/{YYYYMM}/{媒体 id}.png */
+    /** 相对存储根的路径，形如 images/imagegen/{YYYYMM}/{媒体 id}.png */
     path: string
     /** webview 可访问的完整 URL，仅本次会话有效（由宿主用 asWebviewUri 转换） */
     url: string
@@ -894,7 +894,7 @@ export interface PortraitGalleryResult {
 /** 作品封面：图库中当前选中（或最新）的普通图片 */
 export interface PressCover {
     id: string
-    /** 相对存储根的路径，形如 imagegen/{YYYYMM}/{媒体 id}.png */
+    /** 相对存储根的路径，形如 images/imagegen/{YYYYMM}/{媒体 id}.png */
     path: string
     /** webview 可访问的完整 URL，仅本次会话有效（由宿主用 asWebviewUri 转换） */
     url: string

@@ -1,5 +1,5 @@
 /**
- * 对话框里的 `@zhai\...` 路径引用：把用户手写的存储根相对路径展开成可直接读取的绝对路径。
+ * 对话框里的 `@zhai\...` 与 `@images\...` 路径引用：把用户手写的存储根相对路径展开成可直接读取的绝对路径。
  * 复用约定：令牌识别与段校验取 @shared/utils/zhaiPath（与前端粘贴识别同一份口径），
  * 存储根取 common/config 的 resolveStorageRoot，存在性判断走 vscode.workspace.fs.stat。
  * 关键约束：只展开落在存储根内且真实存在的目标，越界、含盘符、含 `..` 或不存在时原样保留，
@@ -39,11 +39,11 @@ function toLineSuffix(target: ZhaiTarget): string {
 }
 
 /**
- * 展开正文里的 `@zhai\...` 路径：命中且可读的替换成绝对路径，其余保持原样。
+ * 展开正文里的 `@zhai\...` 与 `@images\...` 路径：命中且可读的替换成绝对路径，其余保持原样。
  * 关键约束：无令牌时原样返回且不触达文件系统，纯问答不因本能力多一次 IO。
  */
 export async function expandZhaiRefs(content: string): Promise<string> {
-    if (!content.includes('@zhai')) {
+    if (!content.includes('@zhai') && !content.includes('@images')) {
         return content
     }
     const matches = readZhaiTargets(content)

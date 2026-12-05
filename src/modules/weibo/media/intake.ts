@@ -1,5 +1,5 @@
 /**
- * 微博配图入库：把图床远程图搬进 uploads/{YYYYMM}/，以及图片的内联回退通道。
+ * 微博配图入库：把图床远程图搬进 images/uploads/{YYYYMM}/，以及图片的内联回退通道。
  * 复用约定：取图交给图片代理（补 Referer、401/403 带 Cookie 重试、302 跟随），
  * 落盘复用 upload/saveUploadFile 的命名规则，与上传页插入保持同构。
  * 关键约束：优先按 pid 走官方下载端点取最大尺寸原图，pid 缺失或失败才回退图床直链；
@@ -57,7 +57,7 @@ export async function readInlineImage(
     return middlePath === null ? null : readImageAsDataUrl(middlePath)
 }
 
-/** 创建配图搬运器：把微博图床的远程图搬进 uploads/{YYYYMM}/，与上传页共用同一套命名与落盘规则 */
+/** 创建配图搬运器：把微博图床的远程图搬进 images/uploads/{YYYYMM}/，与上传页共用同一套命名与落盘规则 */
 export function createWeiboImageSaver(proxy: WeiboMediaProxy): WeiboImageSaver {
     return async (images) => {
         const root = resolveStorageRoot()

@@ -29,7 +29,7 @@ let service: PressCoverService
 /** 媒体记录工厂：只覆盖断言用到的字段 */
 function mediaOf(overrides: Partial<MediaRecord> & { id: string }): MediaRecord {
     return {
-        path: `imagegen/202601/${overrides.id}.png`,
+        path: `images/imagegen/202601/${overrides.id}.png`,
         ext: 'png',
         byteSize: 1024,
         month: '2026-01',
@@ -117,7 +117,7 @@ describe('list', () => {
 
     it('当前封面从指针回读：设置过的封面出现在 selectedId', () => {
         insertMedia(mediaDb, mediaOf({ id: PHOTO_OLD }))
-        store.write(DIR_PATH, `imagegen/202601/${PHOTO_OLD}.png`)
+        store.write(DIR_PATH, `images/imagegen/202601/${PHOTO_OLD}.png`)
 
         const result = service.list({ dirPath: DIR_PATH }, toFsPath)
 

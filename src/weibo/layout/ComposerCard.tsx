@@ -6,9 +6,9 @@
  * 选区插入的纯逻辑走 utils/weiboComposer，发布框的上传清单与粘贴上传走 hooks/useWeiboComposerImages，
  * 生图与在线图库两栏走 hooks/useImagePickerSources，发布请求走 hooks/useWeiboPublish，AI 改写走 hooks/useWeiboEnhance。
  * 关键约束：草稿与已选图片都由调用方持有（首页内容随视图卸载，二者不能跟着丢）；
- * 发布只接受 uploads/ 下的路径，生图与在线图库两栏仅供浏览，选中时提示先上传；
+ * 发布只接受 images/uploads/ 下的路径，生图与在线图库两栏仅供浏览，选中时提示先上传；
  * 插入文本后由 effect 把光标落回插入位置，受控更新不打断连续输入；
- * 粘贴只拦剪贴板里的图片文件，落盘到 uploads/ 后直接加入已选，文本粘贴完全不动默认行为；
+ * 粘贴只拦剪贴板里的图片文件，落盘到 images/uploads/ 后直接加入已选，文本粘贴完全不动默认行为；
  * AI 优化以输入框实际内容为准、成功后整体替换并把光标落到末尾，改写中禁止发布；
  * 改写期间整张卡片发光：Card 补 relative isolate overflow-visible，套 ComposerGlow（CARD_GLOW_CLASS），
  * 并用同色底衬压住卡内背光，只留边缘与外侧雾光；ui/card 自带的 overflow-hidden 会裁掉外扩背光，必须覆盖；

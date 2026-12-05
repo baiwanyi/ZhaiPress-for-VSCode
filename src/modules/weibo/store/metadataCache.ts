@@ -19,6 +19,7 @@ import type {
     WeiboHotRankResult,
     WeiboProfile,
 } from '@shared/types/weibo'
+import { createWriteQueue, writeJsonAtomic } from '@shared/utils/jsonCacheFile'
 import { normalizeHotRankColor } from '../api/hotRank'
 import { isRecord, toText } from '../guards'
 import { normalizeWeiboImageUrl } from '../timeline/media'
@@ -336,16 +337,8 @@ async function readCacheFile(root: vscode.Uri): Promise<WeiboCacheFile> {
     }
 }
 
-/** 落盘：先写 .part 再 rename，避免写到一半被中断留下半个 JSON */
-async function writeCacheFile(root: vscode.Uri, file: WeiboCacheFile): Promise<void> {
-    const tempUri = buildStorageUri(root, [`${WEIBO_CACHE_FILE}.part`])
-    await vscode.workspace.fs.createDirectory(root)
-    await vscode.workspace.fs.writeFile(tempUri, new TextEncoder().encode(JSON.stringify(file)))
-    await vscode.workspace.fs.rename(tempUri, resolveCacheUri(root), { overwrite: true })
-}
-
-/** 串行队列：同一进程内的读改写依次执行，三个来源并发回源时不会互相覆盖 */
-let writeQueue: Promise<void> = Promise.resolve()
+/** 串行队列：三个来源并发回源时读改写依次执行 */
+const enqueueWrite = createWriteQueue()
 
 /** 替换指定键的条目：用显式分支而非计算属性，避免把联合类型放宽成索引签名 */
 function withEntry(file: WeiboCacheFile, key: WeiboCacheKey, entry: RawEntry): WeiboCacheFile {
@@ -372,14 +365,11 @@ async function updateFile(
     accountKey: string,
     mutate: (file: WeiboCacheFile) => WeiboCacheFile,
 ): Promise<void> {
-    const task = writeQueue.then(async (): Promise<void> => {
+    return enqueueWrite(async (): Promise<void> => {
         const current = await readCacheFile(root)
         const base = current.accountKey === accountKey ? current : { ...emptyFile(), accountKey }
-        await writeCacheFile(root, mutate(base))
+        await writeJsonAtomic(resolveCacheUri(root), mutate(base))
     })
-    // 队列自身吞掉异常：单次写入失败只影响这一次缓存，后续写入不受牵连
-    writeQueue = task.catch(() => undefined)
-    return task
 }
 
 /** 按账号读一条缓存：账号为空或与文件不符即未命中 */
@@ -443,15 +433,13 @@ export function createWeiboCache(root: vscode.Uri, now: () => Date = (): Date =>
             await updateFile(root, accountKey, (file) => ({ ...file, groups: null }))
         },
         clear: async (): Promise<void> => {
-            const task = writeQueue.then(async (): Promise<void> => {
+            await enqueueWrite(async (): Promise<void> => {
                 try {
                     await vscode.workspace.fs.delete(resolveCacheUri(root), { useTrash: false })
                 } catch {
                     // 文件本就不存在：清除语义已经达成
                 }
             })
-            writeQueue = task.catch(() => undefined)
-            await task
         },
     }
 }

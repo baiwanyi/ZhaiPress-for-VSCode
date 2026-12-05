@@ -1,6 +1,6 @@
 /**
  * 编辑器内上传：粘贴或拖拽文件时先走 upload/bytes 落盘，再把引用插进正文。
- * 复用约定：与上传页共用同一协议、同一目录（uploads/{YYYYMM}），文件命名与落盘全部由上传模块负责，
+ * 复用约定：与上传页共用同一协议、同一目录（images/uploads/{YYYYMM}），文件命名与落盘全部由上传模块负责，
  * 编辑器只负责「发起上传」与「插入引用」，自己不写磁盘、不生成文件名；
  * 上传进度与结果用 sonner 提示，同一次上传共用一个 toast id，不额外渲染常驻状态。
  * 关键约束：只接管「带文件」的粘贴与拖拽——纯文本粘贴必须原样放行，否则复制正文会失效；
@@ -9,7 +9,7 @@
 import { useCallback, useEffect } from 'react'
 import type { UploadFileItem, UploadResult } from '@shared/types/upload'
 import { request } from '@shared/utils/bridge'
-import { ZHAI_PATH_PREFIX } from '@shared/utils/zhaiPath'
+import { toStorageRefPath } from '@shared/utils/zhaiPath'
 import { toastSuccess, toastError, toastWarning, toastLoading } from '@webview/components/Toast'
 import type { Editor } from '@tiptap/react'
 
@@ -47,7 +47,7 @@ export function useEditorUpload(editor: Editor | null): void {
                 return
             }
             for (const item of items) {
-                const ref = `${ZHAI_PATH_PREFIX}${item.path}`
+                const ref = toStorageRefPath(item.path)
                 if (item.url !== null) {
                     editor
                         .chain()

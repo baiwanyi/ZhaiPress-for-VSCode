@@ -1,5 +1,5 @@
 /**
- * @zhai/ 路径解析用例：覆盖前缀判定、越界拒绝、基址拼接、展示路径折算与两个渲染环节的地址形态。
+ * 存储根别名路径解析用例：覆盖 @zhai/ 与 @images/ 的前缀判定、越界拒绝、基址拼接、展示折算与渲染地址形态。
  * 复用约定：纯函数部分直接断言，预览侧调用 resolvePreviewSrc 并借助 vscode 测试桩提供存储根配置。
  * 关键约束：`..`、空段、反斜杠与盘符必须被拒绝，否则文档可以借此读到存储根之外的文件；
  * 基址末尾斜杠的有无不能影响结果，否则 webview 里会出现 `//` 或缺失分隔符。
@@ -9,7 +9,16 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { resetWorkspaceState, setConfigValue } from './stubs/vscode'
 import { resolvePreviewSrc } from '../src/shared/markdown/render/host/zhaiImagePreview'
 import { formatZhaiDisplayPath, replaceStorageRootPaths } from '../src/shared/utils/zhaiDisplayPath'
-import { isZhaiPath, joinStorageBase, readZhaiRelativePath, resolveZhaiSrc } from '../src/shared/utils/zhaiPath'
+import {
+    isImagesPath,
+    isZhaiPath,
+    joinStorageBase,
+    readImagesRelativePath,
+    readStorageRelativePath,
+    readZhaiRelativePath,
+    resolveZhaiSrc,
+    toStorageRefPath,
+} from '../src/shared/utils/zhaiPath'
 import { parseZhaiTarget, readZhaiTargets } from '../src/shared/utils/zhaiToken'
 
 const STORAGE_ROOT = 'd:/vault'
@@ -202,5 +211,61 @@ describe('预览地址解析', () => {
     it('非前缀路径返回 null，交由原生渲染处理', () => {
         expect(resolvePreviewSrc('../../../images/a.png', undefined)).toBeNull()
         expect(resolvePreviewSrc('@zhai/../secret.png', undefined)).toBeNull()
+    })
+
+    it('@images 别名同样解析为存储根下的图片', () => {
+        expect(resolvePreviewSrc('@images/uploads/202611/x.jpg', undefined)).toContain('/images/uploads/202611/x.jpg')
+    })
+})
+
+describe('@images 图片别名', () => {
+    const IMAGE_REF = '@images/uploads/202611/20261103153045K3M9QZ.png'
+
+    it('只识别 @images/ 前缀', () => {
+        expect(isImagesPath(IMAGE_REF)).toBe(true)
+        expect(isImagesPath(IMAGE)).toBe(false)
+        expect(isImagesPath('@IMAGES/uploads/a.png')).toBe(false)
+        expect(isImagesPath('images/uploads/a.png')).toBe(false)
+    })
+
+    it('取相对路径时补回 images/ 前缀', () => {
+        expect(readImagesRelativePath(IMAGE_REF)).toBe('images/uploads/202611/20261103153045K3M9QZ.png')
+        expect(readImagesRelativePath('@images/imagegen/202611/x.png')).toBe('images/imagegen/202611/x.png')
+    })
+
+    it('拒绝越界段、空段、反斜杠与盘符', () => {
+        expect(readImagesRelativePath('@images/../secret.png')).toBeNull()
+        expect(readImagesRelativePath('@images/uploads/../../secret.png')).toBeNull()
+        expect(readImagesRelativePath('@images/')).toBeNull()
+        expect(readImagesRelativePath('@images/uploads\\a.png')).toBeNull()
+        expect(readImagesRelativePath('@images/c:/secret.png')).toBeNull()
+    })
+
+    it('剥离查询串与锚点', () => {
+        expect(readImagesRelativePath('@images/uploads/a.png?v=1')).toBe('images/uploads/a.png')
+        expect(readImagesRelativePath('@images/uploads/a.png#top')).toBe('images/uploads/a.png')
+    })
+
+    it('统一读取两种别名，统一写出时 images 下走图片别名', () => {
+        expect(readStorageRelativePath(IMAGE_REF)).toBe('images/uploads/202611/20261103153045K3M9QZ.png')
+        expect(readStorageRelativePath(IMAGE)).toBe('images/202610/20261023214848E3G8VP.png')
+        expect(readStorageRelativePath('notes/a.md')).toBeNull()
+        expect(toStorageRefPath('images/unsplash/202611/x.jpg')).toBe('@images/unsplash/202611/x.jpg')
+        expect(toStorageRefPath('notes/a.md')).toBe('@zhai/notes/a.md')
+    })
+
+    it('图片地址解析命中别名并拼到基址', () => {
+        expect(resolveZhaiSrc(IMAGE_REF, 'https://host/root')).toBe(
+            'https://host/root/images/uploads/202611/20261103153045K3M9QZ.png',
+        )
+    })
+
+    it('正文令牌识别 @images 并补回 images/ 前缀', () => {
+        expect(parseZhaiTarget('@images/uploads/202611/x.jpg:12')).toEqual({
+            relative: 'images/uploads/202611/x.jpg',
+            startLine: 12,
+            endLine: 12,
+        })
+        expect(readZhaiTargets('看 @images/uploads/x.jpg:1 与 @images/../b.jpg')).toHaveLength(1)
     })
 })

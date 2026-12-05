@@ -4,7 +4,7 @@
  * 出图参数的比例与画风直接取 ./imageRatio、./imageStyle 的白名单类型，不另立字符串口径；
  * 条目 id 即文件名主干，前端只持有 id，落盘路径由宿主查表得出。
  * 关键约束：语义不进文件名，出处（作品 / 角色 / 条目）写入后不再改写，引用为一行一条、天然一对多；
- * 手工放入的图片允许不符合命名规范，但路径必须落在 imagegen/{YYYYMM}/ 下。
+ * 手工放入的图片允许不符合命名规范，但路径必须落在 images/imagegen/{YYYYMM}/ 下。
  */
 import type { ImageRatio } from './imageRatio'
 import type { PortraitStyle } from './imageStyle'
@@ -39,7 +39,7 @@ export type MediaRefScope = 'storage' | 'absolute'
 export interface MediaItem {
     /** 媒体 id：文件名主干 */
     id: string
-    /** 相对存储根的路径：imagegen/202610/20261029153045AB3XK9.png */
+    /** 相对存储根的路径：images/imagegen/202610/20261029153045AB3XK9.png */
     path: string
     /** webview 可访问的完整 URL，仅本次会话有效 */
     url: string
@@ -64,7 +64,7 @@ export interface MediaItem {
     /** 索引有记录但磁盘文件已不在 */
     missing: boolean
     /**
-     * 出图参数：来源是同目录 imagegen/{YYYYMM}/settings.json，只有详情接口回传真实值，列表接口一律为 null。
+     * 出图参数：来源是同目录 images/imagegen/{YYYYMM}/settings.json，只有详情接口回传真实值，列表接口一律为 null。
      * 提示词体积可达数 KB，全量列举时带上会让列表消息膨胀数倍；索引库不再保存这四项；
      * 比例与画风已在读取时收窄到白名单，非法记录不会流到这里。
      */
@@ -156,7 +156,7 @@ export interface MediaSetCoverResult {
 export interface MediaInsertResult {
     inserted: boolean
     reason?: 'no-editor' | 'unsaved' | 'not-markdown' | 'failed'
-    /** 写入正文的图片引用：形如 @zhai/imagegen/{YYYYMM}/{id}.png */
+    /** 写入正文的图片引用：形如 @images/imagegen/{YYYYMM}/{id}.png */
     refPath?: string
     /** true 表示该文档已引用过同一张图，本次未重复插入 */
     duplicated?: boolean

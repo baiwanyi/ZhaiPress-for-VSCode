@@ -1,6 +1,6 @@
 /**
  * 在线图库契约：Unsplash 搜索结果、本地已下载条目与 stock/* 协议的出入参模型。
- * 复用约定：图片落 {存储根}/unsplash/{YYYYMM}/{photoId}.{ext}，浏览流列表缓存落 {存储根}/unsplash.json；
+ * 复用约定：图片落 {存储根}/images/unsplash/{YYYYMM}/{photoId}.{ext}，浏览流列表缓存仍落 {存储根}/unsplash.json；
  * 条目 id 即文件名主干，scope 四值复用 @shared/types/media 的 MediaScope，年月收窄复用 isMediaMonth。
  * 关键约束：photoId 只允许 [A-Za-z0-9_-]，直接充当文件名，不做二次清洗；
  * thumbUrl 必须是宿主签发的本地地址，前端永不接触 unsplash.com 域名；
@@ -8,12 +8,12 @@
  */
 import type { MediaScope } from './media'
 
-/** 在线图库目录名：与 images / notes / press 平级 */
-export const STOCK_DIR = 'unsplash'
+/** 在线图库目录名：与 imagegen / uploads 同属 images 下的平级子目录 */
+export const STOCK_DIR = 'images/unsplash'
 
 /** photoId 形态：Unsplash 的短 id，同时充当文件名主干 */
 const STOCK_PHOTO_ID_PATTERN = /^[A-Za-z0-9_-]{5,32}$/
-/** 文件名主干形态：手工放入 unsplash/ 的文件也允许，只要求能安全参与路径拼装 */
+/** 文件名主干形态：手工放入 images/unsplash/ 的文件也允许，只要求能安全参与路径拼装 */
 const STOCK_FILE_STEM_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 
 /** 图片方向筛选：与 Unsplash 的 orientation 参数同值 */
@@ -93,7 +93,7 @@ export interface StockPhoto {
 export interface StockLocalPhoto {
     /** photoId，也是文件名主干 */
     id: string
-    /** 存储根相对路径：unsplash/202611/Kq2WnB6x9eA.jpg */
+    /** 存储根相对路径：images/unsplash/202611/Kq2WnB6x9eA.jpg */
     path: string
     /** 本地文件经宿主签发，仅本次会话有效 */
     url: string
@@ -104,7 +104,7 @@ export interface StockLocalPhoto {
     width: number | null
     height: number | null
     alt: string
-    /** 手工放入 unsplash/ 的文件没有署名 */
+    /** 手工放入 images/unsplash/ 的文件没有署名 */
     photographer: string | null
     downloadedAt: string
     /** 首次插入时所在文档的类型，仅展示 */
@@ -123,7 +123,7 @@ export interface StockMonthCount {
 /** 当前编辑器决定的插入目标提示：只用于页头展示，不参与路径生成 */
 export interface StockTargetHint {
     scope: MediaScope
-    /** 展示用目录：unsplash/202611 */
+    /** 展示用目录：images/unsplash/202611 */
     dirPath: string
     /** 展示用文档标题：文章首个一级标题或文件名 */
     label: string
@@ -203,9 +203,9 @@ export type StockInsertReason = 'no-editor' | 'unsaved' | 'not-markdown' | 'down
 export interface StockInsertResult {
     inserted: boolean
     reason?: StockInsertReason
-    /** 存储根相对路径：unsplash/202611/Kq2WnB6x9eA.jpg */
+    /** 存储根相对路径：images/unsplash/202611/Kq2WnB6x9eA.jpg */
     path?: string
-    /** 写进正文的引用：@zhai/unsplash/202611/Kq2WnB6x9eA.jpg */
+    /** 写进正文的引用：@images/unsplash/202611/Kq2WnB6x9eA.jpg */
     refPath?: string
     /** webview 可访问的本地地址 */
     url?: string

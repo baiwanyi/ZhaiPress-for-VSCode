@@ -2,14 +2,14 @@
  * 微博剪藏：把卡片上的一条微博转成笔记 Markdown 与 AI 对话文本。
  * 复用约定：不写 Frontmatter，元信息（作者 / 原文 / 发表时间 / 采集方式）落在正文引用块，
  * 正文版式为「正文首行作一级标题 / 元信息 / 正文余下内容 / 转发内容 / 微博配图」；
- * 落盘交给 note/createNoteFromContent，配图引用走 @zhai/ 存储根口径（与上传页插入同构），
+ * 落盘交给 note/createNoteFromContent，配图引用走 @images/ 存储根口径（与上传页插入同构），
  * 对话注入由调用方按内联引用承载；时间戳折算与截断说明都在本文件内完成。
  * 关键约束：正文来自 Webview，属不可信文本，只做长度截断与空值回退，不做 HTML 解析；
  * 元信息里的作者名要折掉换行，否则会把引用块截断成普通正文；
  * 视频不进笔记（直链带签名且会失效），需要时由用户回到原文观看。
  */
 import type { WeiboPagePostPayload } from '@shared/types/weibo'
-import { ZHAI_PATH_PREFIX } from '@shared/utils/zhaiPath'
+import { toStorageRefPath } from '@shared/utils/zhaiPath'
 import { WEIBO_WEB_ORIGIN } from '../endpoints'
 
 /** 采集方式说明：与 docs/modules/weibo.md 的剪藏模板一致 */
@@ -84,15 +84,15 @@ export function buildWeiboNoteTitle(post: WeiboPagePostPayload): string {
 
 /** 笔记组装选项：主贴与转发配图的本地化结果各自与对应 images 一一对应 */
 export interface BuildWeiboNoteOptions {
-    /** 主贴配图：已搬进 uploads/ 的存储根相对路径；缺省或对应项为 null 时回退远程直链 */
+    /** 主贴配图：已搬进 images/uploads/ 的存储根相对路径；缺省或对应项为 null 时回退远程直链 */
     localImages?: ReadonlyArray<string | null>
     /** 转发配图：同上，与 retweeted.images 一一对应 */
     retweetImages?: ReadonlyArray<string | null>
 }
 
-/** 单张配图的引用写法：本地化成功用 @zhai/ 存储根口径，否则保留图床直链 */
+/** 单张配图的引用写法：本地化成功用 @images/ 存储根口径，否则保留图床直链 */
 function toImageRef(remote: string, local: string | null | undefined): string {
-    return local === null || local === undefined ? remote : `${ZHAI_PATH_PREFIX}${local}`
+    return local === null || local === undefined ? remote : toStorageRefPath(local)
 }
 
 /**

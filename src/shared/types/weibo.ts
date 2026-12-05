@@ -530,7 +530,7 @@ export interface WeiboPagePostPayload {
 export interface WeiboNoteSaveResult {
     path: string
     title: string
-    /** 已搬进 uploads/ 的配图张数：未搬运（下载失败或无需搬运）的配图仍保留远程直链 */
+    /** 已搬进 images/uploads/ 的配图张数：未搬运（下载失败或无需搬运）的配图仍保留远程直链 */
     imageCount: number
 }
 
@@ -678,7 +678,7 @@ export interface WeiboTopicsResult {
 export interface WeiboPublishRequest {
     /** 正文：可含 #话题# 与 [表情] 文本，原样提交，不做二次转义 */
     content: string
-    /** 图片：最多 9 张，每项须为 uploads/{YYYYMM}/{文件名} */
+    /** 图片：最多 9 张，每项须为 images/uploads/{YYYYMM}/{文件名} */
     images?: string[]
 }
 

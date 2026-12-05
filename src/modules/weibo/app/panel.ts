@@ -241,7 +241,7 @@ export async function openWeiboPanel(
                 return proxy.resolve(imageUrl)
             },
         }),
-        // 卡片动作：笔记落盘与 AI 会话都在宿主其它层，面板只补上取图通道（配图搬进 uploads/）
+        // 卡片动作：笔记落盘与 AI 会话都在宿主其它层，面板只补上取图通道（配图搬进 images/uploads/）
         saveToNote:
             postActions === undefined
                 ? undefined

@@ -3,8 +3,8 @@
  * 入口在侧栏导航，作品、笔记、公众号与普通文档共用同一页——上传与内容归属无关。
  * 复用约定：外壳取 @webview/components/AppPage，清单与上传动作由 useUploader 统一持有；
  * 列表走统一图片列表 ImageList，条目经 imageListAdapters 映射、按月分组取 hooks/mediaMonth，
- * 复制路径走 @shared/utils/clipboard 并按正文引用口径补 @zhai/ 前缀。
- * 关键约束：文件落 {存储根}/uploads/{YYYYMM}/，文件名由宿主生成，页面不提供重命名；
+ * 复制路径走 @shared/utils/clipboard 并按正文引用口径补 @images/ 前缀。
+ * 关键约束：文件落 {存储根}/images/uploads/{YYYYMM}/，文件名由宿主生成，页面不提供重命名；
  * 卡片单击插入到当前文档（图片用图片语法、其余用链接），不展示文件名；
  * 左下角角标给像素与体积——像素由图片解码后回报并缓存，非图片文件只给体积；
  * 右下角悬停动作是复制路径与删除，删除经二次确认后由宿主移入回收站；
@@ -15,7 +15,7 @@ import { Copy, FolderOpen, Trash2, Upload } from 'lucide-react'
 import { useCallback, useMemo, useState } from 'react'
 import type { UploadFileItem } from '@shared/types/upload'
 import { copyWithToast } from '@shared/utils/clipboard'
-import { ZHAI_PATH_PREFIX } from '@shared/utils/zhaiPath'
+import { toStorageRefPath } from '@shared/utils/zhaiPath'
 import { AlertDialog } from '@webview/components/AlertDialog'
 import { AppAction, AppContent, AppHeader, AppPage, AppTitle } from '@webview/components/AppPage'
 import { Button } from '@webview/components/Button'
@@ -89,9 +89,9 @@ export function WorkflowUpload(): JSX.Element {
         [handleMeasured, items, pixels],
     )
 
-    /** 复制路径：按正文引用口径补 @zhai/ 前缀，粘回文档即可被识别 */
+    /** 复制路径：按正文引用口径补 @images/ 前缀，粘回文档即可被识别 */
     function handleCopyPath(item: UploadFileItem): void {
-        void copyWithToast(`${ZHAI_PATH_PREFIX}${item.path}`, '已复制文件路径')
+        void copyWithToast(toStorageRefPath(item.path), '已复制文件路径')
     }
 
     /** 右下角悬停动作：复制路径与删除，删除先经二次确认 */

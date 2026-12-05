@@ -127,7 +127,7 @@ export function useWeiboPostActions(
                 if (!isMountedRef.current) {
                     return
                 }
-                // 配图搬进 uploads/ 的张数一并回执：下载失败的配图在笔记里仍保留远程直链
+                // 配图搬进 images/uploads/ 的张数一并回执：下载失败的配图在笔记里仍保留远程直链
                 const suffix = result.imageCount > 0 ? `，含 ${String(result.imageCount)} 张图片` : ''
                 toastSuccess(`已保存为笔记：${result.title}${suffix}`)
                 setIsSavedNote(true)

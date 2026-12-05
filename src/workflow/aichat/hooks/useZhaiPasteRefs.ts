@@ -1,5 +1,5 @@
 /**
- * 输入区粘贴拦截：把文本里的 `@zhai\` 路径交给宿主添加为上下文引用，成功的令牌从正文中剥离。
+ * 输入区粘贴拦截：把文本里的 `@zhai\` / `@images\` 路径交给宿主添加为上下文引用，成功的令牌从正文中剥离。
  * 复用约定：令牌识别与按位置切片取 @shared/utils/zhaiPath，添加动作与落字位置由输入卡片注入。
  * 关键约束：未命中令牌时完全不干预默认粘贴；多个令牌并发添加，单条失败（含请求异常）只让该令牌留在正文；
  * 剥离点只归一留白、段内缩进保留；输入区已锁定或卸载时剩余正文回落到受控值，不丢内容。
@@ -21,7 +21,7 @@ export interface UseZhaiPasteRefsOptions {
 
 /** 粘贴拦截对外暴露的操作 */
 export interface ZhaiPasteRefsState {
-    /** 粘贴拦截：未命中 @zhai 令牌时不拦截、不阻止默认粘贴 */
+    /** 粘贴拦截：未命中 @zhai / @images 令牌时不拦截、不阻止默认粘贴 */
     capturePaste: (event: ClipboardEvent<HTMLDivElement>) => void
 }
 
@@ -75,7 +75,7 @@ export function useZhaiPasteRefs({
                 return
             }
             const text = event.clipboardData.getData('text/plain')
-            if (!text.includes('@zhai')) {
+            if (!text.includes('@zhai') && !text.includes('@images')) {
                 return
             }
             const matches = readZhaiTargets(text)

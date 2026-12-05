@@ -1,5 +1,5 @@
 /**
- * 对话框 @zhai 引用展开用例：覆盖正反斜杠识别、行号保留、目录命中，以及越界 / 盘符 / 目标缺失时的原样保留。
+ * 对话框存储根别名展开用例：覆盖 @zhai / @images 的正反斜杠识别、行号保留、目录命中，以及越界 / 盘符 / 目标缺失时的原样保留。
  * 复用约定：存储根由配置桩提供，存在性登记在虚拟磁盘（workspace.fs.stat），不读真实文件。
  * 关键约束：任何解析失败都不得产出存储根之外的绝对路径，否则模型会拿着越界路径去触发工具校验。
  */
@@ -59,5 +59,16 @@ describe('@zhai 引用展开', () => {
 
     it('没有令牌时原样返回', async () => {
         expect(await expandZhaiRefs('普通提问，不含引用')).toBe('普通提问，不含引用')
+    })
+
+    it('@images 别名展开为 images 下的绝对路径', async () => {
+        const imagePath = path.join(ROOT, 'images/uploads/202611/x.jpg')
+        setFileContent(imagePath, '图片')
+        expect(await expandZhaiRefs('@images/uploads/202611/x.jpg')).toBe(imagePath)
+    })
+
+    it('@images 越界写法原样保留', async () => {
+        const text = '@images/../secret.png'
+        expect(await expandZhaiRefs(text)).toBe(text)
     })
 })

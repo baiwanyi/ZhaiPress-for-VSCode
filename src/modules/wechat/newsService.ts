@@ -29,6 +29,7 @@ import { openStorageDocument } from '@modules/editor/openDocument'
 import { parseTitle } from '@shared/markdown/core/heading'
 import { countWords } from '@shared/markdown/core/meta'
 import { contentHash } from '@shared/markdown/host/meta'
+import { MEDIA_DIR } from '@shared/types/mediaPath'
 import {
     readWechatArticleAuthor,
     readWechatArticleDigest,
@@ -64,7 +65,7 @@ import {
     type WechatNewsSummary,
 } from '@shared/types/wechat'
 import { toErrorText } from '@shared/utils/errorText'
-import { isZhaiPath, readZhaiRelativePath } from '@shared/utils/zhaiPath'
+import { isImagesPath, isZhaiPath, readStorageRelativePath } from '@shared/utils/zhaiPath'
 import { findWechatAccount } from './db/accountRepository'
 import {
     deleteWechatNews,
@@ -837,7 +838,7 @@ export class WechatNewsService {
             canSelectFiles: true,
             canSelectFolders: false,
             canSelectMany: false,
-            defaultUri: buildStorageUri(root, ['imagegen']),
+            defaultUri: buildStorageUri(root, [MEDIA_DIR]),
             filters: { 图片: ['png', 'jpg', 'jpeg'] },
             openLabel: '设为封面',
             title: '选择封面图',
@@ -1040,14 +1041,17 @@ export class WechatNewsService {
     }
 
     /**
-     * 把正文图片地址解析成磁盘绝对路径：`@zhai/` 与 `/` 开头按存储根解析，其余相对源文档所在目录。
+     * 把正文图片地址解析成磁盘绝对路径：`@zhai/` / `@images/` 与 `/` 开头按存储根解析，其余相对源文档所在目录。
      * 关键约束：外链、data URI 与越出存储根的路径一律返回 null，由调用方保持原写法。
      */
     private resolveBodyImageSource(raw: string, sourceDocPath: string, rootPath: string): string | null {
         const normalized = normalizeImageUrl(raw)
-        if (isZhaiPath(normalized)) {
-            const relative = readZhaiRelativePath(normalized)
-            return relative === null ? null : path.join(rootPath, ...relative.split('/'))
+        const relative = readStorageRelativePath(normalized)
+        if (relative !== null) {
+            return path.join(rootPath, ...relative.split('/'))
+        }
+        if (isZhaiPath(normalized) || isImagesPath(normalized)) {
+            return null
         }
         const location = locateWechatImage(normalized, sourceDocPath, rootPath)
         return location.kind === 'local' ? location.filePath : null
