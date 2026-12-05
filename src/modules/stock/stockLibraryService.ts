@@ -12,6 +12,7 @@ import { buildStorageUri, deleteResource } from '@modules/common/storagePath'
 import { isMediaMonth } from '@shared/types/mediaPath'
 import { STOCK_DIR, isStockFileStem } from '@shared/types/stock'
 import type { StockDownloadedResult, StockLocalPhoto, StockRemoveResult } from '@shared/types/stock'
+import { readMethodPayload } from '@shared/utils/payload'
 import { resolveThumbUri } from './cache'
 import { STOCK_EXTENSIONS } from './constants'
 import {
@@ -45,12 +46,10 @@ interface ScannedStockFile {
     mtime: number
 }
 
-/** 入参收窄：非对象一律拒绝 */
-function readPayload(payload: unknown, method: string): Record<string, unknown> {
-    if (typeof payload !== 'object' || payload === null) {
-        throw new Error(`${method} 缺少参数`)
-    }
-    return payload as Record<string, unknown>
+/** 扫描结果：必须区分「目录读取成功但为空」与「目录读取失败」，否则会把整库误标为丢失 */
+interface ScanResult {
+    files: ScannedStockFile[]
+    scanned: boolean
 }
 
 /** 读取年月：缺省或非法值按全部处理，不因脏参数阻断页面 */
@@ -64,7 +63,7 @@ function readMonth(payload: unknown): string | null {
 
 /** 读取文件名主干：比 photoId 宽松，本地已下载的图都能操作 */
 function readStem(payload: unknown, method: string): string {
-    const value = readPayload(payload, method).id
+    const value = readMethodPayload(payload, method).id
     if (!isStockFileStem(value)) {
         throw new Error(`${method} 缺少合法的图片标识`)
     }
@@ -106,8 +105,15 @@ function toLocalPhoto(
 export class StockLibraryService {
     /** 上次对账时刻：节流窗口内不重复遍历磁盘 */
     private lastReconcileAt = 0
+    /** 在途对账：并发请求共享同一轮结果，避免重复遍历与交错写库 */
+    private reconciling: Promise<void> | null = null
 
     public constructor(private readonly deps: StockLibraryDeps) {}
+
+    /** 写入一条已下载记录：下载服务通过它入库，不再直连仓储 */
+    public save(record: Parameters<typeof insertStockPhoto>[1]): void {
+        insertStockPhoto(this.deps.openDatabase().db, record)
+    }
 
     /** 已下载总数：状态回执与页头共用 */
     public count(): number {
@@ -170,10 +176,14 @@ export class StockLibraryService {
     public async synchronize(): Promise<void> {
         const { db } = this.deps.openDatabase()
         const root = this.deps.resolveRoot()
-        const scanned = await this.scanFiles(root)
+        const scanResult = await this.scanFiles(root)
+        if (!scanResult.scanned) {
+            logger.warn('在线图库目录读取失败，本次跳过对账')
+            return
+        }
         const known = new Map(listStockPhotos(db, null).map((row) => [row.photoId, row]))
         const seen = new Set<string>()
-        for (const file of scanned) {
+        for (const file of scanResult.files) {
             // 同一主干出现在两个月目录时取路径字典序靠前者：扫描已按路径排序
             if (seen.has(file.photoId)) {
                 continue
@@ -208,27 +218,35 @@ export class StockLibraryService {
 
     /** 节流对账：打开已下载 tab 时补齐手工放入的图，失败不影响列表读取 */
     private async reconcileIfStale(): Promise<void> {
+        if (this.reconciling !== null) {
+            await this.reconciling
+            return
+        }
         if (Date.now() - this.lastReconcileAt < RECONCILE_INTERVAL_MS) {
             return
         }
+        const task = this.synchronize()
+        this.reconciling = task
         try {
-            await this.synchronize()
+            await task
         } catch (error) {
             logger.error('在线图库目录对账失败', error)
+        } finally {
+            this.reconciling = null
         }
     }
 
     /**
-     * 扫描 unsplash/{YYYYMM}/*：跳过点开头的目录与文件，主干不合法或扩展名不在白名单的条目忽略。
+     * 扫描 images/unsplash/{YYYYMM}/*：跳过点开头的目录与文件，主干不合法或扩展名不在白名单的条目忽略。
      * 关键约束：读取单个目录失败只跳过该目录，不让整次对账失败。
      */
-    private async scanFiles(root: vscode.Uri): Promise<ScannedStockFile[]> {
+    private async scanFiles(root: vscode.Uri): Promise<ScanResult> {
         const baseUri = buildStorageUri(root, [STOCK_DIR])
         let monthEntries: [string, vscode.FileType][]
         try {
             monthEntries = await vscode.workspace.fs.readDirectory(baseUri)
         } catch {
-            return []
+            return { files: [], scanned: false }
         }
         const result: ScannedStockFile[] = []
         const monthDirs = monthEntries
@@ -238,39 +256,60 @@ export class StockLibraryService {
             .map(([name]) => name)
             .sort((left, right) => right.localeCompare(left))
         for (const monthDir of monthDirs) {
-            let files: [string, vscode.FileType][]
-            try {
-                files = await vscode.workspace.fs.readDirectory(buildStorageUri(root, [STOCK_DIR, monthDir]))
-            } catch {
+            result.push(...(await this.scanMonthDir(root, monthDir)))
+        }
+        return { files: result, scanned: true }
+    }
+
+    /** 扫描单个月目录：读不到就跳过该目录，单文件读不到就跳过该文件 */
+    private async scanMonthDir(root: vscode.Uri, monthDir: string): Promise<ScannedStockFile[]> {
+        let files: [string, vscode.FileType][]
+        try {
+            files = await vscode.workspace.fs.readDirectory(buildStorageUri(root, [STOCK_DIR, monthDir]))
+        } catch {
+            return []
+        }
+        const result: ScannedStockFile[] = []
+        for (const [name, type] of files) {
+            if (type !== vscode.FileType.File || name.startsWith('.')) {
                 continue
             }
-            for (const [name, type] of files) {
-                if (type !== vscode.FileType.File || name.startsWith('.')) {
-                    continue
-                }
-                const ext = name.split('.').pop() ?? ''
-                if (!isStockExtension(ext) || !name.includes('.')) {
-                    continue
-                }
-                const stem = name.slice(0, name.length - ext.length - 1)
-                if (!isStockFileStem(stem)) {
-                    continue
-                }
-                const uri = buildStorageUri(root, [STOCK_DIR, monthDir, name])
-                try {
-                    const stat = await vscode.workspace.fs.stat(uri)
-                    result.push({
-                        photoId: stem,
-                        relPath: `${STOCK_DIR}/${monthDir}/${name}`,
-                        ext: ext.toLowerCase(),
-                        byteSize: stat.size,
-                        mtime: stat.mtime,
-                    })
-                } catch {
-                    // 单个文件读不到就跳过，不影响其余条目
-                }
+            const ext = name.split('.').pop() ?? ''
+            if (!isStockExtension(ext) || !name.includes('.')) {
+                continue
+            }
+            const stem = name.slice(0, name.length - ext.length - 1)
+            if (!isStockFileStem(stem)) {
+                continue
+            }
+            const uri = buildStorageUri(root, [STOCK_DIR, monthDir, name])
+            const file = await this.readScannedFile(uri, stem, monthDir, name, ext)
+            if (file !== null) {
+                result.push(file)
             }
         }
         return result
+    }
+
+    /** 读取单张磁盘条目：stat 失败返回 null，由调用方跳过 */
+    private async readScannedFile(
+        uri: vscode.Uri,
+        stem: string,
+        monthDir: string,
+        name: string,
+        ext: string,
+    ): Promise<ScannedStockFile | null> {
+        try {
+            const stat = await vscode.workspace.fs.stat(uri)
+            return {
+                photoId: stem,
+                relPath: `${STOCK_DIR}/${monthDir}/${name}`,
+                ext: ext.toLowerCase(),
+                byteSize: stat.size,
+                mtime: stat.mtime,
+            }
+        } catch {
+            return null
+        }
     }
 }

@@ -10,17 +10,13 @@ import * as vscode from 'vscode'
 import { buildStorageUri } from '@modules/common/storagePath'
 import { isStockOrderBy, isStockOrientation, isStockPhotoId, isStockTopicId } from '@shared/types/stock'
 import type { StockOrderBy, StockOrientation } from '@shared/types/stock'
+import { createWriteQueue, writeJsonAtomic } from '@shared/utils/jsonCacheFile'
 import { STOCK_LIST_CACHE_FILE, STOCK_LIST_MAX_ENTRIES, STOCK_LIST_MAX_PAGES, STOCK_LIST_TTL_MS } from './constants'
+import { API_HOST, IMAGE_HOST, SITE_HOST, readSafeUrl, readString } from './utils/url'
 import type { CachedStockPhoto, StockPhotoUrls } from './cache'
 
 /** 缓存文件结构版本：结构变更时递增，旧版本文件按空缓存处理，下次访问自然重建 */
 const CACHE_VERSION = 2
-/** 图片 CDN 主机：缓存里的下载地址只允许指向这里 */
-const IMAGE_HOST = 'images.unsplash.com'
-/** 接口主机：下载计数端点只允许指向这里 */
-const API_HOST = 'api.unsplash.com'
-/** 署名页主机：摄影者主页只允许 unsplash.com 及其子域 */
-const SITE_HOST = 'unsplash.com'
 
 /** 列表标识的组成要素：话题优先，推荐流再按方向与排序区分 */
 export interface StockListKeyInput {
@@ -78,7 +74,8 @@ export function toStockListKey(input: StockListKeyInput): string {
 /** 页是否仍在有效期内：抓取时刻解析失败按过期处理，宁可多取一次也不展示僵尸数据 */
 export function isStockPageFresh(page: StockCachedPage): boolean {
     const syncedAt = Date.parse(page.syncedAt)
-    return Number.isFinite(syncedAt) && Date.now() - syncedAt < STOCK_LIST_TTL_MS
+    const age = Date.now() - syncedAt
+    return Number.isFinite(age) && age >= 0 && age < STOCK_LIST_TTL_MS
 }
 
 /**
@@ -102,12 +99,6 @@ function readListSyncedAt(list: StockCachedList): string {
     return list.pages[list.pages.length - 1]?.syncedAt ?? ''
 }
 
-/** 取字符串字段：类型不符返回空串 */
-function readString(source: Record<string, unknown>, key: string): string {
-    const value = source[key]
-    return typeof value === 'string' ? value : ''
-}
-
 /** 取正整数：非法值按 0 处理，页码与条数都只接受正数 */
 function readPositiveInt(source: Record<string, unknown>, key: string): number {
     const value = source[key]
@@ -118,26 +109,6 @@ function readPositiveInt(source: Record<string, unknown>, key: string): number {
 function readDimension(source: Record<string, unknown>, key: string): number {
     const value = source[key]
     return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.floor(value) : 0
-}
-
-/**
- * 校验缓存中的外链：只放行 https、默认端口且主机精确匹配的地址。
- * 安全约束：这些地址会被宿主直接 fetch（含下载与计数），手改文件后不得把请求引向内网或 file 协议。
- */
-function readSafeUrl(value: unknown, host: string): string | null {
-    if (typeof value !== 'string' || value.length === 0) {
-        return null
-    }
-    try {
-        const url = new URL(value)
-        const isHostAllowed =
-            host === SITE_HOST
-                ? url.hostname === SITE_HOST || url.hostname.endsWith(`.${SITE_HOST}`)
-                : url.hostname === host
-        return url.protocol === 'https:' && url.port === '' && isHostAllowed ? value : null
-    } catch {
-        return null
-    }
 }
 
 /** 照片元数据还原：四档地址全缺即认为该条不可用，与上游收窄口径保持一致 */
@@ -247,6 +218,10 @@ function parseCacheFile(raw: unknown): StockListCacheFile {
         typeof source.lists === 'object' && source.lists !== null ? (source.lists as Record<string, unknown>) : {}
     const lists: Record<string, StockCachedList> = {}
     for (const [key, value] of Object.entries(rawLists)) {
+        // 危险键直接跳过：赋值 __proto__ 会改原型而不是建自有属性，造成缓存视图不一致
+        if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+            continue
+        }
         const list = parseList(value, key)
         if (list !== null) {
             lists[key] = list
@@ -300,30 +275,35 @@ export async function readStockListCache(root: vscode.Uri): Promise<StockListCac
     }
 }
 
-/** 落盘：先写 .part 再 rename，避免写到一半被中断留下半个 JSON */
-async function writeCacheFile(root: vscode.Uri, file: StockListCacheFile): Promise<void> {
-    const tempUri = buildStorageUri(root, [`${STOCK_LIST_CACHE_FILE}.part`])
-    await vscode.workspace.fs.createDirectory(root)
-    await vscode.workspace.fs.writeFile(tempUri, new TextEncoder().encode(JSON.stringify(file)))
-    await vscode.workspace.fs.rename(tempUri, resolveCacheUri(root), { overwrite: true })
-}
-
-/** 串行队列：同一进程内的读改写依次执行，后完成的页不会覆盖先完成的另一个列表 */
-let writeQueue: Promise<void> = Promise.resolve()
+/** 串行队列：读改写依次执行，避免两页同时落盘互相覆盖 */
+const enqueueWrite = createWriteQueue()
 
 /**
  * 保存一个列表：整体覆盖同标识的旧条目。
  * 关键约束：读改写必须排队——两页可能同时回源完成，各自持有一份旧快照会丢掉对方的写入。
  */
 export async function saveStockList(root: vscode.Uri, list: StockCachedList): Promise<void> {
-    const task = writeQueue.then(async (): Promise<void> => {
+    return enqueueWrite(async (): Promise<void> => {
         const current = await readStockListCache(root)
         const lists = pruneLists({ ...current.lists, [list.key]: list })
-        await writeCacheFile(root, { version: CACHE_VERSION, lists })
+        await writeJsonAtomic(resolveCacheUri(root), { version: CACHE_VERSION, lists })
     })
-    // 队列自身吞掉异常：单次写入失败只影响这一次缓存，后续写入不受牵连
-    writeQueue = task.catch(() => undefined)
-    return task
+}
+
+/**
+ * 读改写一体提交：updater 在写队列内拿到最新快照后再合并，避免并发回源各自持旧快照丢页。
+ */
+export async function updateStockList(
+    root: vscode.Uri,
+    key: string,
+    updater: (current: StockCachedList | undefined) => StockCachedList,
+): Promise<void> {
+    return enqueueWrite(async (): Promise<void> => {
+        const current = await readStockListCache(root)
+        const next = updater(current.lists[key])
+        const lists = pruneLists({ ...current.lists, [key]: next })
+        await writeJsonAtomic(resolveCacheUri(root), { version: CACHE_VERSION, lists })
+    })
 }
 
 /** 按标识在缓存中找一张照片：插入旧图时优先复用，避免为取元数据再消耗一次配额 */

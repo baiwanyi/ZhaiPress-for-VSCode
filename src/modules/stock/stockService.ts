@@ -15,7 +15,6 @@
 import * as vscode from 'vscode'
 import { writeImageToClipboard } from '@modules/common/clipboardImage'
 import { getZhaiConfig, resolveStorageRoot } from '@modules/common/config'
-import { logger } from '@modules/common/logger'
 import { buildBlockInsertion, readBlockContext } from '@modules/common/markdownBlock'
 import type { SecretsService } from '@modules/common/secrets'
 import { buildStorageUri, isPathExisting } from '@modules/common/storagePath'
@@ -32,66 +31,34 @@ import type {
     StockCopyResult,
     StockDownloadedResult,
     StockOrderBy,
-    StockOrientation,
     StockInsertResult,
     StockKeyClearResult,
     StockKeySaveResult,
-    StockPhoto,
-    StockPhotoSize,
     StockPhotoSizeKey,
     StockRemoveResult,
     StockSearchResult,
     StockStatusResult,
     StockThumbResult,
 } from '@shared/types/stock'
-import { pruneThumbs, readFreshThumb, writeThumb } from './cache'
-import { StockApiError } from './client'
-import { FALLBACK_IMAGE_WIDTH, MAX_ACCESS_KEY_LENGTH, MIN_ACCESS_KEY_LENGTH } from './constants'
-import { insertStockPhoto } from './repository'
-import {
-    findCachedPage,
-    findCachedPhoto,
-    isStockPageUsable,
-    mergeCachedPage,
-    readStockListCache,
-    saveStockList,
-    toStockListKey,
-} from './stockListCache'
-import { buildStockTarget, toStockRefPath } from './stockNaming'
+import { readMethodPayload } from '@shared/utils/payload'
+import { MAX_ACCESS_KEY_LENGTH, MIN_ACCESS_KEY_LENGTH } from './constants'
+import { StockDownloadService } from './stockDownloadService'
+import { toStockRefPath } from './stockNaming'
+import { StockSearchService } from './stockSearchService'
 import { resolveStockTarget } from './stockTargetService'
-import type { CachedStockPhoto, StockPhotoCache } from './cache'
-import type { StockClient, StockSearchPage } from './client'
+import type { StockPhotoCache } from './cache'
+import type { StockClient } from './client'
 import type { StockDatabase } from './db/connection'
+import type { LibraryDownloadResult } from './stockDownloadService'
 import type { StockLibraryService } from './stockLibraryService'
-import type { StockCachedPage, StockListKeyInput } from './stockListCache'
 import type { StockInsertTarget } from './stockTargetService'
 
 /** 关键词长度上限：超长查询对上游没有收益，按截断处理 */
 const MAX_QUERY_LENGTH = 100
 /** 页码上限：Unsplash 深翻页会返回 422，超过按边界处理 */
 const MAX_PAGE = 100
-/** 缩略图并发数：再高对首屏没有帮助，只会挤占带宽 */
-const THUMB_CONCURRENCY = 4
-/** 缩略图请求宽度：卡片在侧栏里只有百来像素，400 足够清晰 */
-const THUMB_WIDTH = 400
 /** 密钥尾号展示保留位数 */
 const SECRET_HINT_TAIL = 4
-/** 尺寸档位文案：与 Unsplash urls 四档一一对应 */
-const SIZE_LABELS: Readonly<Record<StockPhotoSizeKey, string>> = {
-    raw: '原始',
-    full: '大图',
-    regular: '中图',
-    small: '小图',
-}
-/** 档位标称宽度：raw / full 保留原图宽度，regular / small 由上游裁好 */
-const SIZE_WIDTHS: Readonly<Record<StockPhotoSizeKey, number>> = {
-    raw: 0,
-    full: 0,
-    regular: 1080,
-    small: 400,
-}
-/** 档位从大到小：超体积时沿此顺序降级 */
-const SIZE_ORDER: readonly StockPhotoSizeKey[] = ['raw', 'full', 'regular', 'small']
 
 /** 服务依赖：客户端、缓存、本地库与密钥分别注入，便于单测替换 */
 export interface StockServiceDeps {
@@ -100,14 +67,6 @@ export interface StockServiceDeps {
     library: StockLibraryService
     secrets: SecretsService
     openDatabase: () => StockDatabase
-}
-
-/** 入参收窄：非对象一律拒绝 */
-function readPayload(payload: unknown, method: string): Record<string, unknown> {
-    if (typeof payload !== 'object' || payload === null) {
-        throw new Error(`${method} 缺少参数`)
-    }
-    return payload as Record<string, unknown>
 }
 
 /** 关键词：剔除控制字符、去首尾空白，超长截断 */
@@ -150,7 +109,7 @@ function maskSecret(secret: string): string {
 
 /** 密钥格式：20–64 位字母数字串，空值与怪字符一律拒绝 */
 function readAccessKey(payload: unknown): string {
-    const value = readPayload(payload, 'stock/key/save').accessKey
+    const value = readMethodPayload(payload, 'stock/key/save').accessKey
     if (typeof value !== 'string') {
         throw new Error('请填写 Unsplash Access Key')
     }
@@ -180,52 +139,42 @@ function buildAltText(alt: string, photographer: string | null): string {
     return sanitizeAlt(`${alt.length === 0 ? '图片' : alt}${credit}`)
 }
 
-/** 默认下载入口：raw → full → regular，parsePhoto 已保证至少一档存在 */
-function defaultDownloadUrl(photo: CachedStockPhoto): string {
-    return photo.urls.raw ?? photo.urls.full ?? photo.urls.regular ?? ''
-}
-
 /** 从相对路径取扩展名：剪贴板按类型写入，取不到时按 jpg 处理 */
 function readPathExtension(relPath: string): string {
     const index = relPath.lastIndexOf('.')
     return index < 0 ? 'jpg' : relPath.slice(index + 1).toLowerCase()
 }
 
-/** 可用尺寸：只列上游真实给出的档，宽高按原图比例折算 */
-function toSizes(photo: CachedStockPhoto): StockPhotoSize[] {
-    const sizes: StockPhotoSize[] = []
-    for (const key of SIZE_ORDER) {
-        if (photo.urls[key] === null) {
-            continue
-        }
-        const nominal = SIZE_WIDTHS[key]
-        const width = nominal === 0 ? photo.width : Math.min(nominal, photo.width)
-        const height =
-            photo.width > 0 && photo.height > 0 && width > 0 ? Math.round((width * photo.height) / photo.width) : 0
-        sizes.push({ key, label: SIZE_LABELS[key], width, height })
-    }
-    return sizes
-}
-
-/** 关键词搜索入参：全部来自 readQuery / isStockOrientation / readOrderBy，不再二次收窄 */
-interface StockRemoteSearchInput {
-    query: string
-    page: number
-    orientation: StockOrientation | null
-    orderBy: StockOrderBy | null
-}
-
 export class StockService {
     /** 进行中的下载插入：一次只允许一个，避免连点触发重复下载 */
     private activeInsert: string | null = null
 
-    /**
-     * 进行中的取页：按「列表键#页码」合并并发请求。
-     * 关键约束：定时器、刷新按钮与首屏可能同时要同一页，不合并就会各抓一遍（每次一页一份配额）。
-     */
-    private readonly pendingPages = new Map<string, Promise<StockCachedPage>>()
+    /** 按 photoId 合并在途下载：复制与插入同时命中同一张图时只下一遍、只写一次 .part */
+    private readonly pendingDownloads = new Map<string, Promise<LibraryDownloadResult>>()
 
-    public constructor(private readonly deps: StockServiceDeps) {}
+    /** 下载入库子服务：档位降档、.part 落盘与索引写入由它承担 */
+    private readonly downloads: StockDownloadService
+    /** 搜索编排子服务：关键词分页、浏览流按页缓存与缩略图本地化 */
+    private readonly searchService: StockSearchService
+
+    public constructor(private readonly deps: StockServiceDeps) {
+        this.searchService = new StockSearchService({
+            client: deps.client,
+            cache: deps.cache,
+            library: { find: (id: string): ReturnType<typeof deps.library.find> => deps.library.find(id) },
+            readPerPage: (): number => getZhaiConfig().stockPerPage,
+            resolveRoot: resolveStorageRoot,
+        })
+        this.downloads = new StockDownloadService({
+            client: deps.client,
+            cache: deps.cache,
+            library: {
+                find: (id: string): ReturnType<typeof deps.library.find> => deps.library.find(id),
+                save: (record: Parameters<typeof deps.library.save>[0]): void => deps.library.save(record),
+            },
+            resolveRoot: resolveStorageRoot,
+        })
+    }
 
     /** 状态：密钥、配额、冷却、已下载总数与当前插入目标 */
     public async status(): Promise<StockStatusResult> {
@@ -261,6 +210,7 @@ export class StockService {
             } else {
                 await this.deps.secrets.set('unsplashAccessKey', previous)
             }
+            this.deps.client.reset()
             throw error
         }
         this.deps.client.reset()
@@ -279,7 +229,7 @@ export class StockService {
      * @param toWebviewUri 把磁盘 Uri 转成 webview 可访问 URL 的转换器
      */
     public async search(payload: unknown, toWebviewUri: (uri: vscode.Uri) => string): Promise<StockSearchResult> {
-        const body = readPayload(payload, 'stock/search')
+        const body = readMethodPayload(payload, 'stock/search')
         // 话题与关键词互斥：话题端点不支持 query，方向筛选也不在其参数表里，一并让位
         const topic = readTopic(body.topic)
         const query = topic === null ? readQuery(body.query) : ''
@@ -289,21 +239,20 @@ export class StockService {
         const orderBy = readOrderBy(body.orderBy)
         // 关键词组合无穷，不落盘：只有浏览流与话题流有资格吃缓存、省配额
         if (query.length > 0) {
-            return this.searchRemote({ query, page, orientation, orderBy }, toWebviewUri)
+            return this.searchService.searchRemote({ query, page, orientation, orderBy }, toWebviewUri)
         }
         // refresh 只由「更多 - 刷新」与 8 小时定时器置为 true；只对首页有意义，续载页照常按页缓存
         const isForced = body.refresh === true && page === 1
-        return this.browsePage({ topic, orientation, orderBy }, page, isForced, toWebviewUri)
+        return this.searchService.browsePage({ topic, orientation, orderBy }, page, isForced, toWebviewUri)
     }
 
     /** 补取单张缩略图：搜索结果里 thumbUrl 为 null 时由前端触发 */
     public async thumb(payload: unknown, toWebviewUri: (uri: vscode.Uri) => string): Promise<StockThumbResult> {
-        const value = readPayload(payload, 'stock/thumb').id
+        const value = readMethodPayload(payload, 'stock/thumb').id
         if (!isStockFileStem(value)) {
             throw new Error('stock/thumb 缺少合法的图片标识')
         }
-        const photo = await this.resolvePhoto(value)
-        return { thumbUrl: await this.ensureThumb(photo, toWebviewUri) }
+        return { thumbUrl: await this.searchService.thumb(value, toWebviewUri) }
     }
 
     /** 已下载列表：直接转发本地库服务，协议层保持薄 */
@@ -323,7 +272,7 @@ export class StockService {
      * 下载成功但写入失败时文件保留，回执带原因，用户重试不会再下一遍。
      */
     public async insert(payload: unknown, toWebviewUri: (uri: vscode.Uri) => string): Promise<StockInsertResult> {
-        const body = readPayload(payload, 'stock/insert')
+        const body = readMethodPayload(payload, 'stock/insert')
         const photoId = body.id
         if (!isStockFileStem(photoId)) {
             throw new Error('stock/insert 缺少合法的图片标识')
@@ -350,7 +299,7 @@ export class StockService {
      * 关键约束：复制不依赖活动编辑器，落盘归属按 general 记账；下载与写盘复用插入链路。
      */
     public async copy(payload: unknown): Promise<StockCopyResult> {
-        const photoId = readPayload(payload, 'stock/copy').id
+        const photoId = readMethodPayload(payload, 'stock/copy').id
         if (!isStockFileStem(photoId)) {
             throw new Error('stock/copy 缺少合法的图片标识')
         }
@@ -365,248 +314,13 @@ export class StockService {
         }
         const target = resolveStockTarget()
         const scope: MediaScope = target.ok ? target.target.scope : 'general'
-        const stored = await this.downloadToLibrary(photoId, undefined, scope)
+        const stored = await this.withDownloadTask(photoId, undefined, scope)
         if (!stored.ok) {
             return { copied: false, reason: 'failed' }
         }
         const fileUri = buildStorageUri(root, stored.relPath.split('/'))
         const outcome = await writeImageToClipboard(fileUri.fsPath, readPathExtension(stored.relPath))
         return outcome === 'copied' ? { copied: true } : { copied: false, reason: outcome }
-    }
-
-    /**
-     * 关键词搜索：保持远端分页语义，不落盘——关键词组合无穷，缓存文件会被撑爆且命中率极低。
-     * 关键约束：结果仍写入内存元数据缓存，插入时不必再回源取下载地址。
-     */
-    private async searchRemote(
-        input: StockRemoteSearchInput,
-        toWebviewUri: (uri: vscode.Uri) => string,
-    ): Promise<StockSearchResult> {
-        const result = await this.deps.client.search({
-            query: input.query,
-            page: input.page,
-            orientation: input.orientation,
-            topic: null,
-            orderBy: input.orderBy,
-        })
-        for (const photo of result.photos) {
-            this.deps.cache.set(photo)
-        }
-        const items = await this.toStockItems(result.photos, toWebviewUri)
-        // 顺带清理过期缩略图：失败不影响本次搜索
-        void pruneThumbs(resolveStorageRoot())
-        return {
-            items,
-            page: input.page,
-            totalPages: result.totalPages,
-            total: result.total,
-            hasMore: input.page < result.totalPages && items.length > 0,
-            remaining: this.deps.client.getSnapshot().remaining,
-            fromCache: false,
-            syncedAt: null,
-        }
-    }
-
-    /**
-     * 浏览流与话题流的一页：该页未过期就直接本地化，否则只回源这一页并写回。
-     * 关键约束：首页与续载页走完全相同的规则——首屏只抓第 1 页，滚动到第 N 页才抓第 N 页，
-     * 缓存里只有真正看过的页；命中缓存仍要重新签发缩略图地址，但不发任何接口请求。
-     */
-    private async browsePage(
-        input: StockListKeyInput,
-        page: number,
-        isForced: boolean,
-        toWebviewUri: (uri: vscode.Uri) => string,
-    ): Promise<StockSearchResult> {
-        const root = resolveStorageRoot()
-        const key = toStockListKey(input)
-        if (!isForced) {
-            const cachedFile = await readStockListCache(root)
-            const cached = findCachedPage(cachedFile.lists[key], page)
-            if (cached !== null && isStockPageUsable(cached, getZhaiConfig().stockPerPage)) {
-                return this.toPageResult(cached, true, toWebviewUri)
-            }
-        }
-        try {
-            const fetched = await this.fetchPage(root, key, input, page)
-            return this.toPageResult(fetched, false, toWebviewUri)
-        } catch (error) {
-            // 把列表标识与页码带进文案：同一句「限流 / 404」在页面上要能看出是哪一页出的问题
-            const message = error instanceof Error ? error.message : String(error)
-            logger.warn(`在线图库取页失败：${key} 第 ${String(page)} 页（${message}）`)
-            throw new Error(`${message}（列表：${key} 第 ${String(page)} 页）`, { cause: error })
-        }
-    }
-
-    /** 缓存页 → 协议回执：本地化缩略图后交给页面，分页信息随页回传，前端据此决定是否继续续载 */
-    private async toPageResult(
-        page: StockCachedPage,
-        isFromCache: boolean,
-        toWebviewUri: (uri: vscode.Uri) => string,
-    ): Promise<StockSearchResult> {
-        return {
-            items: await this.toStockItems(page.photos, toWebviewUri),
-            page: page.page,
-            totalPages: page.totalPages,
-            total: page.total,
-            hasMore: page.hasMore,
-            remaining: this.deps.client.getSnapshot().remaining,
-            fromCache: isFromCache,
-            syncedAt: page.syncedAt,
-        }
-    }
-
-    /**
-     * 取一页并落盘：同一「列表键 + 页码」同一时刻只跑一次。
-     * 关键约束：8 小时定时刷新、刷新按钮与首屏可能同时要同一页，不合并就会各抓一遍；
-     * 合并只针对同一页，续载下一页是另一件事，不会互相等待。
-     */
-    private async fetchPage(
-        root: vscode.Uri,
-        key: string,
-        input: StockListKeyInput,
-        page: number,
-    ): Promise<StockCachedPage> {
-        const pendingKey = `${key}#${String(page)}`
-        const pending = this.pendingPages.get(pendingKey)
-        if (pending !== undefined) {
-            return pending
-        }
-        const task = this.fetchPageOnce(root, key, input, page).finally(() => {
-            this.pendingPages.delete(pendingKey)
-        })
-        this.pendingPages.set(pendingKey, task)
-        return task
-    }
-
-    /**
-     * 单页回源：抓一页、进内存缓存、并入磁盘缓存。
-     * 关键约束：页与页之间按页覆盖——重抓第 N 页时第 N+1 页起的旧页一并作废（分页顺序可能已变）；
-     * 缓存写失败只记日志，本次结果照常返回，下次访问再补写。
-     */
-    private async fetchPageOnce(
-        root: vscode.Uri,
-        key: string,
-        input: StockListKeyInput,
-        page: number,
-    ): Promise<StockCachedPage> {
-        const result = await this.requestPage(input, page, false)
-        const cachedPage: StockCachedPage = {
-            page,
-            photos: result.photos,
-            syncedAt: new Date().toISOString(),
-            perPage: getZhaiConfig().stockPerPage,
-            // 浏览流没有总页数（client 按「本页有内容就还有下一页」估），空页即到底
-            hasMore: page < result.totalPages && result.photos.length > 0,
-            totalPages: result.totalPages,
-            total: result.total,
-        }
-        for (const photo of result.photos) {
-            this.deps.cache.set(photo)
-        }
-        try {
-            const current = (await readStockListCache(root)).lists[key]
-            await saveStockList(root, mergeCachedPage(current, input, cachedPage))
-        } catch (error) {
-            const message = error instanceof Error ? error.message : String(error)
-            logger.warn(`在线图库列表缓存写入失败：${key} 第 ${String(page)} 页（${message}）`)
-        }
-        void pruneThumbs(root)
-        return cachedPage
-    }
-
-    /**
-     * 单页请求：话题首页 404（上游下线该 slug）时改用 slug 作关键词搜一次。
-     * 关键约束：只对 404 降级，限流、网络与权限问题照旧抛出，不做无谓的二次消耗。
-     */
-    private async requestPage(input: StockListKeyInput, page: number, isFallback: boolean): Promise<StockSearchPage> {
-        try {
-            return await this.searchOnce(input, page, isFallback)
-        } catch (error) {
-            const topic = input.topic
-            const canFallback =
-                !isFallback && topic !== null && error instanceof StockApiError && error.code === 'not-found'
-            if (!canFallback) {
-                throw error
-            }
-            logger.warn(`在线图库话题已不可用，改为关键词搜索：${topic}`)
-            return this.searchOnce(input, page, true)
-        }
-    }
-
-    /** 实际请求：常规走话题流或浏览流，降级时把 slug 拆成关键词走后一页同一口径 */
-    private async searchOnce(input: StockListKeyInput, page: number, isFallback: boolean): Promise<StockSearchPage> {
-        const topic = input.topic
-        if (isFallback && topic !== null) {
-            return this.deps.client.search({
-                // slug 是连字符形态，当关键词用时拆成词更贴近搜索意图
-                query: topic.replace(/-/gu, ' '),
-                page,
-                orientation: null,
-                topic: null,
-                orderBy: null,
-            })
-        }
-        return this.deps.client.search({
-            query: '',
-            page,
-            orientation: input.orientation,
-            topic,
-            orderBy: input.orderBy,
-        })
-    }
-
-    /** 元数据 → 协议条目：本地化缩略图并标记是否已下载，缓存与回源两条路径共用 */
-    private async toStockItems(
-        photos: readonly CachedStockPhoto[],
-        toWebviewUri: (uri: vscode.Uri) => string,
-    ): Promise<StockPhoto[]> {
-        const items: StockPhoto[] = []
-        // 分批并发：缩略图是整屏最慢的一步，串行会让首屏等上好几秒
-        for (let index = 0; index < photos.length; index += THUMB_CONCURRENCY) {
-            const batch = photos.slice(index, index + THUMB_CONCURRENCY)
-            const mapped = await Promise.all(
-                batch.map(async (photo): Promise<StockPhoto> => {
-                    const row = this.deps.library.find(photo.id)
-                    return {
-                        id: photo.id,
-                        thumbUrl: await this.ensureThumb(photo, toWebviewUri),
-                        width: photo.width,
-                        height: photo.height,
-                        alt: photo.alt,
-                        photographer: photo.photographer,
-                        photographerUrl: photo.photographerUrl,
-                        sizes: toSizes(photo),
-                        downloaded: row !== null && !row.missing,
-                    }
-                }),
-            )
-            items.push(...mapped)
-        }
-        return items
-    }
-
-    /** 缩略图：命中缓存直接用，未命中下载并写盘；单张失败返回 null 不抛错 */
-    private async ensureThumb(
-        photo: CachedStockPhoto,
-        toWebviewUri: (uri: vscode.Uri) => string,
-    ): Promise<string | null> {
-        const root = resolveStorageRoot()
-        const fresh = await readFreshThumb(root, photo.id)
-        if (fresh !== null) {
-            return toWebviewUri(fresh)
-        }
-        if (photo.urls.small === null) {
-            return null
-        }
-        try {
-            const downloaded = await this.deps.client.download(photo.urls.small, THUMB_WIDTH)
-            const written = await writeThumb(root, photo.id, downloaded.bytes)
-            return toWebviewUri(written)
-        } catch (error) {
-            logger.warn(`缩略图获取失败：${photo.id}（${error instanceof Error ? error.message : String(error)}）`)
-            return null
-        }
     }
 
     /** 单次插入：本地复用优先，其次缓存与回源，最后按档位下载落盘并写入正文 */
@@ -622,7 +336,7 @@ export class StockService {
         if (local !== null && (await isPathExisting(buildStorageUri(root, local.path.split('/'))))) {
             return this.writeIntoEditor(target, local.path, toWebviewUri, 'local', local.alt, local.photographer)
         }
-        const stored = await this.downloadToLibrary(photoId, size, target.scope)
+        const stored = await this.withDownloadTask(photoId, size, target.scope)
         if (!stored.ok) {
             return { inserted: false, reason: 'write', path: stored.relPath }
         }
@@ -636,117 +350,23 @@ export class StockService {
         )
     }
 
-    /**
-     * 下载并落盘一张图：库内已有记录时沿用原路径，未记录才按当前时间新建目录。
-     * 关键约束：先落 .part 再 rename，写盘失败回传 relPath 供前端提示，不抛错；
-     * 下载与入库是插入与复制共用的同一段，避免两条链路各写一份。
-     */
-    private async downloadToLibrary(
+    /** 同一张图的并发下载共享同一 Promise：避免 .part 互踩与重复 CDN 流量 */
+    private withDownloadTask(
         photoId: string,
         size: StockPhotoSizeKey | undefined,
         scope: MediaScope,
-    ): Promise<{ ok: true; relPath: string; photo: CachedStockPhoto } | { ok: false; relPath: string }> {
-        const root = resolveStorageRoot()
-        const local = this.deps.library.find(photoId)
-        const photo = await this.resolvePhoto(photoId)
-        const downloaded = await this.downloadForSize(photo, size)
-        // 库内有记录但文件已丢：沿用原路径重建，保证同一张图的路径稳定
-        const relPath = local === null ? buildStockTarget(root, photoId, downloaded.extension).relPath : local.path
-        const segments = relPath.split('/')
-        const targetUri = buildStorageUri(root, segments)
-        if (!(await isPathExisting(targetUri))) {
-            try {
-                await vscode.workspace.fs.createDirectory(buildStorageUri(root, segments.slice(0, -1)))
-                const tempUri = buildStorageUri(root, [...segments.slice(0, -1), `${photoId}.part`])
-                await vscode.workspace.fs.writeFile(tempUri, downloaded.bytes)
-                await vscode.workspace.fs.rename(tempUri, targetUri, { overwrite: false })
-            } catch (error) {
-                logger.error(`在线图库写盘失败：${relPath}`, error)
-                return { ok: false, relPath }
-            }
+    ): Promise<LibraryDownloadResult> {
+        const existing = this.pendingDownloads.get(photoId)
+        if (existing !== undefined) {
+            return existing
         }
-        insertStockPhoto(this.deps.openDatabase().db, {
-            photoId,
-            path: relPath,
-            ext: downloaded.extension,
-            byteSize: downloaded.byteSize,
-            width: photo.width,
-            height: photo.height,
-            alt: photo.alt,
-            photographer: photo.photographer,
-            photographerUrl: photo.photographerUrl,
-            downloadLocation: photo.downloadLocation,
-            scope,
-            downloadedAt: new Date().toISOString(),
-        })
-        if (photo.downloadLocation !== null) {
-            void this.deps.client.trackDownload(photo.downloadLocation)
+        const task = this.downloads.downloadToLibrary(photoId, size, scope)
+        this.pendingDownloads.set(photoId, task)
+        const clear = (): void => {
+            this.pendingDownloads.delete(photoId)
         }
-        return { ok: true, relPath, photo }
-    }
-
-    /**
-     * 按档位下载：给了档位就走上游原生地址，超过体积上限时沿更小的档位降级；
-     * 未给档位或全部档位都不满足时回到默认宽度口径（raw 入口 + 配置宽度）。
-     */
-    private async downloadForSize(
-        photo: CachedStockPhoto,
-        size: StockPhotoSizeKey | undefined,
-    ): Promise<{ bytes: Uint8Array; extension: string; byteSize: number }> {
-        if (size === undefined) {
-            return this.downloadWithFallback(photo)
-        }
-        const maxBytes = getZhaiConfig().stockMaxBytes * 1024 * 1024
-        for (const key of SIZE_ORDER.slice(SIZE_ORDER.indexOf(size))) {
-            const url = photo.urls[key]
-            if (url === null) {
-                continue
-            }
-            const result = await this.deps.client.download(url, null)
-            if (result.byteSize <= maxBytes) {
-                return result
-            }
-            logger.warn(`所选尺寸超过体积上限，降档重试：${photo.id}（${key} / ${String(result.byteSize)} 字节）`)
-        }
-        return this.downloadWithFallback(photo)
-    }
-
-    /**
-     * 取照片元数据：内存缓存 → 磁盘列表缓存 → 回源。
-     * 关键约束：磁盘里留下的元数据已经过一次校验，能省掉一次详情请求；
-     * 读盘失败按未命中处理，绝不因为缓存不可用而阻断插入。
-     */
-    private async resolvePhoto(photoId: string): Promise<CachedStockPhoto> {
-        const cached = this.deps.cache.get(photoId)
-        if (cached !== null) {
-            return cached
-        }
-        const stored = findCachedPhoto(await readStockListCache(resolveStorageRoot()), photoId)
-        if (stored !== null) {
-            this.deps.cache.set(stored)
-            return stored
-        }
-        const photo = await this.deps.client.photo(photoId)
-        this.deps.cache.set(photo)
-        return photo
-    }
-
-    /** 下载：超过体积上限时降档重下一次，仍超限则拒绝 */
-    private async downloadWithFallback(
-        photo: CachedStockPhoto,
-    ): Promise<{ bytes: Uint8Array; extension: string; byteSize: number }> {
-        const config = getZhaiConfig()
-        const maxBytes = config.stockMaxBytes * 1024 * 1024
-        const first = await this.deps.client.download(defaultDownloadUrl(photo), config.stockImageWidth)
-        if (first.byteSize <= maxBytes) {
-            return first
-        }
-        logger.warn(`图片超过体积上限，降档重试：${photo.id}（${String(first.byteSize)} 字节）`)
-        const fallback = await this.deps.client.download(defaultDownloadUrl(photo), FALLBACK_IMAGE_WIDTH)
-        if (fallback.byteSize > maxBytes) {
-            throw new Error(`图片超过 ${String(config.stockMaxBytes)}MB 上限，未下载`)
-        }
-        return fallback
+        void task.then(clear, clear)
+        return task
     }
 
     /** 写入正文：插入片段 → 聚焦选区 → 判定本次是否重复引用 */

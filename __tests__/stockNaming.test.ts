@@ -22,17 +22,17 @@ const AT = new Date(2026, 10, 3, 15, 30, 45)
 describe('buildStockTarget', () => {
     it('按年月目录与上游文件名生成目标，不拼时间戳', () => {
         const target = buildStockTarget(ROOT, 'Kq2WnB6x9eA', 'jpg', AT)
-        expect(target.relPath).toBe('unsplash/202611/Kq2WnB6x9eA.jpg')
+        expect(target.relPath).toBe('images/unsplash/202611/Kq2WnB6x9eA.jpg')
         expect(target.fileName).toBe('Kq2WnB6x9eA.jpg')
         expect(target.month).toBe('2026-11')
         expect(target.monthDir).toBe('202611')
-        expect(target.dirUri.fsPath).toBe(path.join(ROOT.fsPath, 'unsplash/202611'))
+        expect(target.dirUri.fsPath).toBe(path.join(ROOT.fsPath, 'images/unsplash/202611'))
     })
 
     it('扩展名归一后再落盘：jpeg 记为 jpg，未知类型回落 jpg', () => {
-        expect(buildStockTarget(ROOT, 'Kq2WnB6x9eA', '.JPEG', AT).relPath).toBe('unsplash/202611/Kq2WnB6x9eA.jpg')
-        expect(buildStockTarget(ROOT, 'Kq2WnB6x9eA', 'exe', AT).relPath).toBe('unsplash/202611/Kq2WnB6x9eA.jpg')
-        expect(buildStockTarget(ROOT, 'Kq2WnB6x9eA', 'webp', AT).relPath).toBe('unsplash/202611/Kq2WnB6x9eA.webp')
+        expect(buildStockTarget(ROOT, 'Kq2WnB6x9eA', '.JPEG', AT).relPath).toBe('images/unsplash/202611/Kq2WnB6x9eA.jpg')
+        expect(buildStockTarget(ROOT, 'Kq2WnB6x9eA', 'exe', AT).relPath).toBe('images/unsplash/202611/Kq2WnB6x9eA.jpg')
+        expect(buildStockTarget(ROOT, 'Kq2WnB6x9eA', 'webp', AT).relPath).toBe('images/unsplash/202611/Kq2WnB6x9eA.webp')
     })
 
     it('非法标识一律拒绝，不进入路径拼装', () => {
@@ -44,19 +44,19 @@ describe('buildStockTarget', () => {
 
 describe('readStockMonth', () => {
     it('从存储根相对路径取年月', () => {
-        expect(readStockMonth('unsplash/202611/Kq2WnB6x9eA.jpg')).toBe('2026-11')
+        expect(readStockMonth('images/unsplash/202611/Kq2WnB6x9eA.jpg')).toBe('2026-11')
     })
 
     it('层级不符或年月非六位数字时返回 null', () => {
-        expect(readStockMonth('unsplash/a.jpg')).toBeNull()
-        expect(readStockMonth('unsplash/26/Kq2WnB6x9eA.jpg')).toBeNull()
+        expect(readStockMonth('images/unsplash/a.jpg')).toBeNull()
+        expect(readStockMonth('images/unsplash/26/Kq2WnB6x9eA.jpg')).toBeNull()
         expect(readStockMonth('images/202611/Kq2WnB6x9eA.jpg')).toBeNull()
     })
 })
 
 describe('toStockRefPath', () => {
-    it('拼成 @zhai/ 存储根引用', () => {
-        expect(toStockRefPath('unsplash/202611/Kq2WnB6x9eA.jpg')).toBe('@zhai/unsplash/202611/Kq2WnB6x9eA.jpg')
+    it('拼成 @images/ 图片引用', () => {
+        expect(toStockRefPath('images/unsplash/202611/Kq2WnB6x9eA.jpg')).toBe('@images/unsplash/202611/Kq2WnB6x9eA.jpg')
     })
 })
 

@@ -1,5 +1,5 @@
 /**
- * 在线图库缓存：搜索结果的照片元数据留在内存，缩略图落到 unsplash/.thumbs 供 webview 直接加载。
+ * 在线图库缓存：搜索结果的照片元数据留在内存，缩略图落到 images/unsplash/.thumbs 供 webview 直接加载。
  * 复用约定：内存缓存只存「重复插入需要的东西」（下载地址、计数端点、署名），列表展示字段不在此重复；
  * 缩略图经 workspace.fs 写盘，由宿主签发地址，webview 的 CSP 因此不需要为外链图放宽。
  * 关键约束：缓存条目有存活时长与容量上限，过期即视为未命中并回源一次；
@@ -77,7 +77,7 @@ export class StockPhotoCache {
     }
 }
 
-/** 缩略图目录 Uri：{root}/unsplash/.thumbs */
+/** 缩略图目录 Uri：{root}/images/unsplash/.thumbs */
 export function resolveThumbDir(root: vscode.Uri): vscode.Uri {
     return buildStorageUri(root, [STOCK_DIR, STOCK_THUMB_DIR])
 }
@@ -92,7 +92,8 @@ export async function readFreshThumb(root: vscode.Uri, photoId: string): Promise
     const uri = resolveThumbUri(root, photoId)
     try {
         const stat = await vscode.workspace.fs.stat(uri)
-        return Date.now() - stat.mtime > THUMB_TTL_MS ? null : uri
+        const age = Date.now() - stat.mtime
+        return age >= 0 && age < THUMB_TTL_MS ? uri : null
     } catch {
         return null
     }

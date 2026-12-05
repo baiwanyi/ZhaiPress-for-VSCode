@@ -13,11 +13,15 @@ import {
     DOWNLOAD_TIMEOUT_MS,
     MAX_PER_PAGE,
     MIN_PER_PAGE,
-    RATE_WINDOW_MS,
     SEARCH_TIMEOUT_MS,
     MAX_RETRY,
 } from './constants'
+import { RateLimiter } from './utils/rateLimiter'
+import { API_HOST, IMAGE_HOST, SITE_HOST, readSafeUrl, readString } from './utils/url'
 import type { CachedStockPhoto, StockPhotoUrls } from './cache'
+import type { StockRateSnapshot } from './utils/rateLimiter'
+
+export type { StockRateSnapshot } from './utils/rateLimiter'
 
 /** 接口根地址：查询类接口都在 api.unsplash.com 上 */
 const API_BASE = 'https://api.unsplash.com'
@@ -69,12 +73,6 @@ export interface StockDownloadResult {
     byteSize: number
 }
 
-/** 最近一次响应后的限流快照 */
-export interface StockRateSnapshot {
-    remaining: number | null
-    cooldownUntil: string | null
-}
-
 /** 睡一段时间：最小间隔与退避共用 */
 async function sleep(ms: number): Promise<void> {
     await new Promise<void>((resolve) => {
@@ -107,25 +105,10 @@ function withUtm(url: string): string {
     }
 }
 
-/** 取字符串字段：缺失或类型不符返回空串 */
-function readString(source: Record<string, unknown>, key: string): string {
-    const value = source[key]
-    return typeof value === 'string' ? value : ''
-}
-
 /** 取数字字段：缺失或非有限数返回 null */
 function readNumber(source: Record<string, unknown>, key: string): number | null {
     const value = source[key]
     return typeof value === 'number' && Number.isFinite(value) ? value : null
-}
-
-/** 从嵌套对象取字符串：任一层缺失都返回空串 */
-function readNestedString(source: Record<string, unknown>, parent: string, key: string): string {
-    const nested = source[parent]
-    if (typeof nested !== 'object' || nested === null) {
-        return ''
-    }
-    return readString(nested as Record<string, unknown>, key)
 }
 
 /**
@@ -142,19 +125,21 @@ function parsePhoto(raw: unknown): CachedStockPhoto | null {
         return null
     }
     const urls = typeof source.urls === 'object' && source.urls !== null ? (source.urls as Record<string, unknown>) : {}
-    // 四档地址按需保留：raw / full / regular 全缺时无法插入，直接丢弃该条
+    // 四档地址与下载计数端点统一按 https + Unsplash 主机收窄，与缓存读取口径一致
     const photoUrls: StockPhotoUrls = {
-        raw: readString(urls, 'raw') || null,
-        full: readString(urls, 'full') || null,
-        regular: readString(urls, 'regular') || null,
-        small: readString(urls, 'small') || null,
+        raw: readSafeUrl(urls.raw, IMAGE_HOST),
+        full: readSafeUrl(urls.full, IMAGE_HOST),
+        regular: readSafeUrl(urls.regular, IMAGE_HOST),
+        small: readSafeUrl(urls.small, IMAGE_HOST),
     }
     if (photoUrls.raw === null && photoUrls.full === null && photoUrls.regular === null) {
         return null
     }
     const alt = readString(source, 'alt_description') || readString(source, 'description')
-    const photographer = readNestedString(source, 'user', 'name')
-    const photographerLink = readNestedString(source, 'user', 'links')
+    const user = typeof source.user === 'object' && source.user !== null ? (source.user as Record<string, unknown>) : {}
+    const userLinks = typeof user.links === 'object' && user.links !== null ? (user.links as Record<string, unknown>) : {}
+    const photographer = readString(user, 'name')
+    const safePhotographerUrl = readSafeUrl(userLinks.html, SITE_HOST)
     const links =
         typeof source.links === 'object' && source.links !== null ? (source.links as Record<string, unknown>) : {}
     return {
@@ -163,9 +148,9 @@ function parsePhoto(raw: unknown): CachedStockPhoto | null {
         height: readNumber(source, 'height') ?? 0,
         alt,
         photographer: photographer.length === 0 ? '未署名' : photographer,
-        photographerUrl: photographerLink.length === 0 ? '' : withUtm(photographerLink),
+        photographerUrl: safePhotographerUrl === null ? '' : withUtm(safePhotographerUrl),
         urls: photoUrls,
-        downloadLocation: readString(links, 'download_location') || null,
+        downloadLocation: readSafeUrl(links.download_location, API_HOST),
     }
 }
 
@@ -187,14 +172,17 @@ function readRemaining(headers: Headers): number | null {
     return Number.isFinite(parsed) ? parsed : null
 }
 
-/** 从 Retry-After 读冷却秒数：缺省或非法值按 60 秒处理 */
+/** 冷却时长上限：异常 Retry-After 不得把截止时刻推到 Date 合法范围之外 */
+const MAX_COOLDOWN_SECONDS = 3600
+
+/** 从 Retry-After 读冷却秒数：缺省或非法值按 60 秒处理，异常大值夹到上限 */
 function readRetryAfter(headers: Headers): number {
     const raw = headers.get('retry-after')
     if (raw === null) {
         return 60
     }
     const parsed = Number.parseInt(raw, 10)
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 60
+    return Number.isFinite(parsed) && parsed > 0 ? Math.min(parsed, MAX_COOLDOWN_SECONDS) : 60
 }
 
 /**
@@ -202,42 +190,19 @@ function readRetryAfter(headers: Headers): number {
  * @param readAccessKey 密钥读取：由装配处注入 SecretStorage 读取器，缺省即未配置
  */
 export class StockClient {
-    /** 最近一小时内的请求时刻：滑动窗口的计数依据 */
-    private readonly stamps: number[] = []
-
-    /** 限流冷却截止时刻（毫秒时间戳）：0 表示未冷却 */
-    private cooldownUntil = 0
-
-    /** 服务端剩余额度：每次响应后覆盖 */
-    private remaining: number | null = null
+    /** 限流状态机：冷却、小时窗口、最小间隔与剩余额度统一由它维护 */
+    private readonly limiter = new RateLimiter()
 
     public constructor(private readonly readAccessKey: () => Promise<string | undefined>) {}
 
-    /**
-     * 当前限流快照：页面页头与状态回执共用。
-     * 关键约束：服务端剩余在本进程第一次成功响应前是未知值，此时用本地窗口估算兜底
-     * （配置上限减窗口内已用次数），保证页头配额胶囊恒有值可显；两者都有时取更小者。
-     */
+    /** 当前限流快照：委托状态机 */
     public getSnapshot(): StockRateSnapshot {
-        const now = Date.now()
-        this.trimWindow(now)
-        const limit = getZhaiConfig().stockHourlyLimit
-        const localRemaining = limit > 0 ? Math.max(0, limit - this.stamps.length) : null
-        const remaining =
-            this.remaining !== null && localRemaining !== null
-                ? Math.min(this.remaining, localRemaining)
-                : (this.remaining ?? localRemaining)
-        return {
-            remaining,
-            cooldownUntil: this.cooldownUntil === 0 ? null : new Date(this.cooldownUntil).toISOString(),
-        }
+        return this.limiter.getSnapshot()
     }
 
     /** 重置本地限流状态：密钥变更或存储根切换后调用 */
     public reset(): void {
-        this.stamps.length = 0
-        this.cooldownUntil = 0
-        this.remaining = null
+        this.limiter.reset()
     }
 
     /** 可用密钥：未配置直接抛错，避免把 401 当成密钥错误提示 */
@@ -280,8 +245,8 @@ export class StockClient {
         if (isSearch) {
             const source = typeof payload === 'object' && payload !== null ? (payload as Record<string, unknown>) : {}
             const results = Array.isArray(source.results) ? source.results : []
-            const total = typeof source.total === 'number' ? source.total : results.length
-            const totalPages = typeof source.total_pages === 'number' ? source.total_pages : input.page
+            const total = readNumber(source, 'total') ?? results.length
+            const totalPages = Math.max(1, readNumber(source, 'total_pages') ?? input.page)
             return {
                 photos: results
                     .map((item) => parsePhoto(item))
@@ -319,7 +284,10 @@ export class StockClient {
             if (key === undefined) {
                 return
             }
-            await this.guard()
+            const trackViolation = await this.limiter.guard()
+            if (trackViolation !== null) {
+                throw new StockApiError(trackViolation.code, trackViolation.message)
+            }
             await this.send(new URL(location), key, SEARCH_TIMEOUT_MS, 0)
         } catch (error) {
             logger.warn(`下载计数失败（不影响插入）：${errorText(error)}`)
@@ -332,6 +300,9 @@ export class StockClient {
      * content-type 必须以 image/ 开头——CDN 出错时返回的 HTML 错误页不能当图片写盘。
      */
     public async download(url: string, width: number | null): Promise<StockDownloadResult> {
+        if (readSafeUrl(url, IMAGE_HOST) === null) {
+            throw new StockApiError('bad-response', '图片地址不合法，请重试')
+        }
         const target = new URL(url)
         if (width !== null) {
             target.searchParams.set('w', String(width))
@@ -367,9 +338,12 @@ export class StockClient {
     /** 请求 JSON：闸门 → 重试 → 反序列化，失败一律抛 StockApiError；返回原样结构，数组与对象由调用方判别 */
     private async requestJson(url: URL): Promise<unknown> {
         const key = await this.requireKey()
-        await this.guard()
+        const violation = await this.limiter.guard()
+        if (violation !== null) {
+            throw new StockApiError(violation.code, violation.message)
+        }
         const response = await this.send(url, key, SEARCH_TIMEOUT_MS, MAX_RETRY)
-        this.remaining = readRemaining(response.headers) ?? this.remaining
+        this.limiter.setRemaining(readRemaining(response.headers))
         let raw: unknown
         try {
             raw = await response.json()
@@ -392,48 +366,13 @@ export class StockClient {
     }
 
     /**
-     * 三道闸门：冷却 → 小时窗口 → 最小间隔。
-     * 关键约束：放行前不计数，计数在真正发出请求时进行（见 send），重试同样占用配额。
-     */
-    private async guard(): Promise<void> {
-        const now = Date.now()
-        if (this.cooldownUntil > now) {
-            const waitMinutes = Math.max(1, Math.ceil((this.cooldownUntil - now) / 60000))
-            throw new StockApiError('rate-limited', `Unsplash 接口限流中，请约 ${String(waitMinutes)} 分钟后再试`)
-        }
-        this.trimWindow(now)
-        const limit = getZhaiConfig().stockHourlyLimit
-        if (limit > 0 && this.stamps.length >= limit) {
-            const earliest = this.stamps[0] ?? now
-            const waitMinutes = Math.max(1, Math.ceil((earliest + RATE_WINDOW_MS - now) / 60000))
-            throw new StockApiError(
-                'rate-limited',
-                `本小时调用已达上限（${String(limit)} 次），请约 ${String(waitMinutes)} 分钟后再试或调高 zhai.stock.hourlyLimit`,
-            )
-        }
-        const minInterval = Math.max(0, getZhaiConfig().stockMinIntervalMs)
-        const last = this.stamps[this.stamps.length - 1]
-        if (last !== undefined && now - last < minInterval) {
-            await sleep(minInterval - (now - last))
-        }
-    }
-
-    /** 清理窗口内过期的时刻 */
-    private trimWindow(now: number): void {
-        while (this.stamps.length > 0 && now - (this.stamps[0] ?? now) > RATE_WINDOW_MS) {
-            this.stamps.shift()
-        }
-    }
-
-    /**
      * 发一次请求：网络失败与 5xx 退避重试，401/403/429 立即归一。
      * @param maxRetry 额外重试次数，下载计数传 0
      */
     private async send(url: URL, key: string, timeoutMs: number, maxRetry: number): Promise<Response> {
         let attempt = 0
         for (;;) {
-            this.trimWindow(Date.now())
-            this.stamps.push(Date.now())
+            this.limiter.noteRequest()
             let response: Response
             try {
                 response = await fetch(url, {
@@ -463,7 +402,7 @@ export class StockClient {
             }
             if (response.status === 429) {
                 const waitSeconds = readRetryAfter(response.headers)
-                this.cooldownUntil = Date.now() + waitSeconds * 1000
+                this.limiter.markRateLimited(waitSeconds)
                 throw new StockApiError('rate-limited', `触发 Unsplash 限流，请 ${String(waitSeconds)} 秒后再试`)
             }
             if (response.status >= 500 && attempt < maxRetry) {

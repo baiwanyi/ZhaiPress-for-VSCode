@@ -2,7 +2,7 @@
  * 插入目标解析：把当前活动编辑器折算成「可插入 + 文档归属」，页面提示与插入流程共用。
  * 复用约定：编辑器回落顺序与媒体库的插入口径一致（活动编辑器 → 最近可见的 file + markdown 编辑器），
  * 归属判定看存储根一级目录，与工作流的 ContentScope 同源。
- * 关键约束：图片统一落 unsplash/，归属只写进索引元数据、不参与路径生成，因此公众号批次定位失败不再是阻断项；
+ * 关键约束：图片统一落 images/unsplash/，归属只写进索引元数据、不参与路径生成，因此公众号批次定位失败不再是阻断项；
  * 非 file scheme（untitled 等）与未保存文档一律拒绝，避免写进一个没有落盘位置的缓冲区。
  */
 import * as path from 'node:path'
@@ -11,6 +11,7 @@ import { resolveStorageRoot } from '@modules/common/config'
 import { getActiveDocument } from '@modules/editor/activeDocument'
 import { parseTitle } from '@shared/markdown/core/heading'
 import type { MediaScope } from '@shared/types/media'
+import { STOCK_DIR } from '@shared/types/stock'
 import { formatMonthDir } from './stockNaming'
 
 /** 插入目标：编辑器与展示信息 */
@@ -101,7 +102,7 @@ export function resolveStockTarget(at: Date = new Date()): StockTargetOutcome {
                 scope: readScope(richRelative),
                 // 富文本下不便同步读一级标题，用文件名：标签仅用于页头提示与索引元数据
                 label: path.basename(active.uri.fsPath).replace(/\.md$/iu, ''),
-                dirPath: `unsplash/${formatMonthDir(at)}`,
+                dirPath: `${STOCK_DIR}/${formatMonthDir(at)}`,
             },
         }
     }
@@ -125,7 +126,7 @@ export function resolveStockTarget(at: Date = new Date()): StockTargetOutcome {
             documentRelative,
             scope: readScope(documentRelative),
             label: readDocumentLabel(document),
-            dirPath: `unsplash/${formatMonthDir(at)}`,
+            dirPath: `${STOCK_DIR}/${formatMonthDir(at)}`,
         },
     }
 }

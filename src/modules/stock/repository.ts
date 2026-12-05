@@ -1,6 +1,6 @@
 /**
  * 在线图库仓储：stock_photos 表的读写，是服务层与对账唯一的 SQL 出口。
- * 复用约定：路径一律传存储根相对路径（unsplash/{YYYYMM}/{photoId}.{ext}），月份由路径第二段推导；
+ * 复用约定：路径一律传存储根相对路径（images/unsplash/{YYYYMM}/{photoId}.{ext}），月份由路径第二段推导；
  * 写入用 UPSERT 纠正路径与丢失标记，读出的行由服务层拼 url 后转成协议条目。
  * 关键约束：photo_id 是主键也是去重键，撞键时只更新路径类字段——署名、来源、首次下载时间与 scope 是不可改写的历史事实；
  * 缺失的文件只标 missing，不删行，否则署名与来源一起丢。
@@ -12,7 +12,7 @@ import type Database from 'better-sqlite3'
 /** 待写入的图片记录：photoId 即主键 */
 export interface StockPhotoRecord {
     photoId: string
-    /** 存储根相对路径：unsplash/202611/Kq2WnB6x9eA.jpg */
+    /** 存储根相对路径：images/unsplash/202611/Kq2WnB6x9eA.jpg */
     path: string
     ext: string
     byteSize: number

@@ -8,6 +8,7 @@
 import * as path from 'node:path'
 import { buildStorageUri } from '@modules/common/storagePath'
 import { STOCK_DIR, isStockPhotoId } from '@shared/types/stock'
+import { toStorageRefPath } from '@shared/utils/zhaiPath'
 import { STOCK_EXTENSIONS } from './constants'
 import type * as vscode from 'vscode'
 
@@ -19,11 +20,11 @@ export interface StockTarget {
     month: string
     /** 年月目录：YYYYMM */
     monthDir: string
-    /** 目标目录 Uri：{root}/unsplash/{YYYYMM} */
+    /** 目标目录 Uri：{root}/images/unsplash/{YYYYMM} */
     dirUri: vscode.Uri
     /** 文件名：{photoId}.{ext} */
     fileName: string
-    /** 存储根相对路径：unsplash/{YYYYMM}/{photoId}.{ext} */
+    /** 存储根相对路径：images/unsplash/{YYYYMM}/{photoId}.{ext} */
     relPath: string
 }
 
@@ -84,22 +85,26 @@ export function buildStockTarget(
 
 /**
  * 从存储根相对路径取年月。
- * 关键约束：必须落在 unsplash/{YYYYMM}/{文件} 三层内——媒体库的 imagegen/ 路径同样有三层，
+ * 关键约束：必须落在 images/unsplash/{YYYYMM}/{文件} 内——媒体库的 images/imagegen/ 与之同级，
  * 只校验层级不校验前缀会把别人的图算进本库。
  */
 export function readStockMonth(relPath: string): string | null {
-    const segments = relPath.split('/')
-    if (segments.length !== 3 || segments[0] !== STOCK_DIR) {
+    const prefix = `${STOCK_DIR}/`
+    if (!relPath.startsWith(prefix)) {
         return null
     }
-    const monthDir = segments[1] ?? ''
+    const segments = relPath.slice(prefix.length).split('/')
+    if (segments.length !== 2) {
+        return null
+    }
+    const monthDir = segments[0] ?? ''
     if (!/^\d{6}$/u.test(monthDir)) {
         return null
     }
     return toMonth(monthDir)
 }
 
-/** 正文引用：@zhai/ + 存储根相对路径 */
+/** 正文引用：images 下的路径统一写 @images/ 别名 */
 export function toStockRefPath(relPath: string): string {
-    return `@zhai/${relPath}`
+    return toStorageRefPath(relPath)
 }
