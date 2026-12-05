@@ -175,6 +175,16 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<Zhai
     registerEnableCloudbaseCommand(context, toastService)
     indexService.registerWatcher(context.subscriptions)
 
+    // 文档保存后主动刷新 Git 状态：部分工作区的文件监视器不会让源代码管理自动更新，
+    // 保存后调用内置命令，确保 Markdown 改动立即出现在源代码管理面板
+    context.subscriptions.push(
+        vscode.workspace.onDidSaveTextDocument((document) => {
+            if (document.languageId === 'markdown' && document.uri.scheme === 'file') {
+                void vscode.commands.executeCommand('git.refresh')
+            }
+        }),
+    )
+
     const pinStore = new PinStore(context.globalState)
     // 笔记本偏好与统一回收站：笔记、公众号文章、作品三类内容共用一份回收站，
     // 各类型的恢复策略在对应层装配完成后注册（公众号层与作品层晚于本行）
