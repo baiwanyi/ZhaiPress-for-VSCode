@@ -1,5 +1,5 @@
 /**
- * AI 库连接：打开索引缓存目录（全局存储下的 zhai.vscode）中的 ai.db（会话、消息与用量），与内容索引库分离。
+ * AI 库连接：打开扩展全局存储目录中的 ai.db（会话、消息与用量），与内容索引库分离。
  * 设计源：docs/modules/ai-chat.md 第 6 节——AI 写入频繁，独立成库避免影响索引写入。
  */
 import { openSqliteDatabase } from '@modules/common/db/openDatabase'

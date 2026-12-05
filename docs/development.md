@@ -97,7 +97,7 @@ zhai-vscode/
 
 - **Markdown 做主存储**：正文、章节、设定、大纲等用户内容以 `.md` 落盘，可直接用 VSCode 编辑并纳入 Git。
 - **SQLite 做缓存索引**：各模块按职责维护独立缓存库（AI 会话、Press、公众号、索引等），可删库重建，不进 Git。
-- **缓存目录**：`globalStorage` 同级的 `zhai.vscode/`，由 `src/modules/common/config.ts` 统一解析。
+- **缓存目录**：扩展的 `globalStorage`（`context.globalStorageUri`），库文件直接落在该目录，与文档存储根分离。
 - **公众号密钥**：客户端不采集、不保存 AppSecret，由云端云开发服务器持有；本地仅保留历史密钥清理逻辑。
 
 ### 3.2 交互承载

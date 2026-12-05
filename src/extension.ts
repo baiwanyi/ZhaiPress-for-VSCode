@@ -19,7 +19,7 @@ import { addQuoteToChat } from './modules/ai/commands'
 import { WorkflowRouter } from './modules/ai/workflowRouter'
 import { registerEnableCloudbaseCommand } from './modules/cloudbase/enableCommand'
 import { registerCommands } from './modules/common/commands'
-import { resolveCacheRoot, resolveStorageRoot } from './modules/common/config'
+import { resolveStorageRoot } from './modules/common/config'
 import { DashboardViewProvider } from './modules/common/dashboardProvider'
 import { openIndexDatabase } from './modules/common/db/connection'
 import { ensureSchema } from './modules/common/db/schema'
@@ -159,8 +159,8 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<Zhai
     const indexStatusEmitter = new vscode.EventEmitter<IndexStatus>()
     context.subscriptions.push(indexStatusEmitter)
 
-    // 索引缓存目录固定为全局存储下的 zhai.vscode，与文档存储根分离
-    const cacheRoot = resolveCacheRoot(context.globalStorageUri)
+    // 缓存库直接落在扩展全局存储目录，与文档存储根分离
+    const cacheRoot = context.globalStorageUri
     const db = openIndexDatabase(cacheRoot)
     context.subscriptions.push({ dispose: () => db.close() })
     ensureSchema(db)

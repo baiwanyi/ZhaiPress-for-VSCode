@@ -1,7 +1,7 @@
 /**
  * 配置中心：集中读取 zhai.* 配置项与解析存储路径，避免各模块散落调用 getConfiguration。
  * 复用 VSCode contributes.configuration 全局/工作区两级机制，路径解析遵循 common.md 第 1.5 节存储根约定。
- * 关键约束：文档存储根与索引缓存目录分离——前者是用户资料（Markdown 主存储），后者是可随时重建的 SQLite 缓存；
+ * 关键约束：文档存储根与扩展全局存储分离——前者是用户资料（Markdown 主存储），后者承载可重建的 SQLite 缓存；
  * 提示词目录可单独配置，未配置时回落到存储根下的 prompt，配置后读写都跟随新目录。
  */
 import * as os from 'node:os'
@@ -10,9 +10,6 @@ import * as vscode from 'vscode'
 
 /** 未配置保存目录时使用的用户主目录子目录名 */
 const DEFAULT_STORAGE_DIR = '.zhai'
-
-/** 索引缓存目录名：全局存储下的固定文件夹名，库文件（index.db / ai.db）位于其中 */
-const CACHE_DIR_NAME = 'zhai.vscode'
 
 /** 提示词目录名：未配置 prompt.rootPath 时占位于存储根之下；索引排除规则复用同一常量 */
 export const PROMPT_DIR = 'prompt'
@@ -229,13 +226,3 @@ export function resolvePromptRoot(): vscode.Uri {
     return vscode.Uri.joinPath(resolveStorageRoot(), PROMPT_DIR)
 }
 
-/**
- * 解析索引缓存目录 URI：取全局存储目录的兄弟目录，使文件夹名固定为 zhai.vscode。
- * 复用 normalizeRootPath 统一盘符口径——正斜杠写法在跨平台 path.join 或某些宿主下会产出无前导斜杠的相对 Uri，
- * 被 workspace.fs 以「无法解析具有相对文件路径的文件系统提供程序」拒绝；盘符小写同时满足 webview 资源白名单比对。
- * 关键约束：不直接使用传入的 globalStorageUri 本身（其名由 publisher.name 决定，改扩展标识会连带迁移旧目录），
- * 目录位于文档存储根之外，删除后索引由自检自愈重建，不影响用户的 Markdown 资料。
- */
-export function resolveCacheRoot(globalStorageUri: vscode.Uri): vscode.Uri {
-    return vscode.Uri.file(normalizeRootPath(path.join(globalStorageUri.fsPath, '..', CACHE_DIR_NAME)))
-}
