@@ -13,6 +13,8 @@ export const MAX_UPLOAD_COUNT = 20
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 /** 单批上传总量上限：数量达标但总量过大会拖慢 webview 与宿主的消息通道 */
 export const MAX_UPLOAD_TOTAL_BYTES = 40 * 1024 * 1024
+/** 单件体积上限文案：三处回执共用，避免数值调整后提示漂移 */
+const MAX_UPLOAD_MB_LABEL = String(MAX_UPLOAD_BYTES / 1024 / 1024)
 
 /** 原始文件名长度上限：仅用于回执与错误提示 */
 const MAX_NAME_LENGTH = 120
@@ -60,7 +62,7 @@ export function parseUploadItem(raw: unknown): UploadParseResult {
     }
     const base64 = stripDataUrl(data)
     if (base64.length > (MAX_UPLOAD_BYTES * 4) / 3 + BASE64_LENGTH_SLACK) {
-        return { ok: false, name, reason: `文件超过 ${String(MAX_UPLOAD_BYTES / 1024 / 1024)} MB 上限` }
+        return { ok: false, name, reason: `文件超过 ${MAX_UPLOAD_MB_LABEL} MB 上限` }
     }
     if (!BASE64_PATTERN.test(base64)) {
         return { ok: false, name, reason: '文件内容不是合法的 base64' }
@@ -70,7 +72,7 @@ export function parseUploadItem(raw: unknown): UploadParseResult {
         return { ok: false, name, reason: '文件内容为空' }
     }
     if (bytes.byteLength > MAX_UPLOAD_BYTES) {
-        return { ok: false, name, reason: `文件超过 ${String(MAX_UPLOAD_BYTES / 1024 / 1024)} MB 上限` }
+        return { ok: false, name, reason: `文件超过 ${MAX_UPLOAD_MB_LABEL} MB 上限` }
     }
     return { ok: true, candidate: { name, bytes } }
 }
@@ -84,9 +86,13 @@ export async function readCandidateFile(uri: vscode.Uri): Promise<UploadParseRes
             return { ok: false, name, reason: '文件内容为空' }
         }
         if (stat.size > MAX_UPLOAD_BYTES) {
-            return { ok: false, name, reason: `文件超过 ${String(MAX_UPLOAD_BYTES / 1024 / 1024)} MB 上限` }
+            return { ok: false, name, reason: `文件超过 ${MAX_UPLOAD_MB_LABEL} MB 上限` }
         }
         const bytes = await vscode.workspace.fs.readFile(uri)
+        // stat 到 readFile 之间文件可能增长：读入后按真实字节数再核对一次
+        if (bytes.byteLength > MAX_UPLOAD_BYTES) {
+            return { ok: false, name, reason: `文件超过 ${MAX_UPLOAD_MB_LABEL} MB 上限` }
+        }
         return { ok: true, candidate: { name, bytes } }
     } catch {
         return { ok: false, name, reason: '文件读取失败，可能已被移动或删除' }

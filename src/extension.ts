@@ -336,9 +336,10 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<Zhai
     const mediaLibraryService = new MediaLibraryService({
         openDatabase: mediaDbProvider,
         coverStore: pressCoverStore,
+        getStorageRoot: resolveStorageRoot,
     })
     const mediaRoutes = new MediaRoutes(mediaLibraryService)
-    // 上传：独立于媒体库，落 {root}/uploads/{YYYYMM}，不写任何索引（磁盘即清单）
+    // 上传：独立于媒体库，落 {root}/images/uploads/{YYYYMM}，不写任何索引（磁盘即清单）
     const uploadRoutes = new UploadRoutes(new UploadService())
     // 在线图库：索引按当前存储根懒打开 {root}/sqlite/stock.db，密钥只从 SecretStorage 读
     const stockDbProvider = createStorageDatabaseProvider(openStockDatabase, cacheRoot)

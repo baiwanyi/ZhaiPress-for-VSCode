@@ -65,13 +65,13 @@ describe('resolveUploadExtension', () => {
 })
 
 describe('saveUploadFile', () => {
-    it('落盘到 uploads/{YYYYMM}/{14 位时间戳 + 6 位随机码}.png', async () => {
+    it('落盘到 images/uploads/{YYYYMM}/{14 位时间戳 + 6 位随机码}.png', async () => {
         const file = await saveUploadFile(createUri(STORAGE_ROOT), { name: 'a.png', bytes: PNG_BYTES })
 
         expect(file.ext).toBe('png')
         expect(file.name).toMatch(/^\d{14}[A-Z0-9]{6}\.png$/u)
-        expect(file.path).toBe(`uploads/${file.path.split('/')[1]}/${file.name}`)
-        expect(file.path).toMatch(/^uploads\/\d{6}\/\d{14}[A-Z0-9]{6}\.png$/u)
+        expect(file.path).toBe(`images/uploads/${file.path.split('/')[2]}/${file.name}`)
+        expect(file.path).toMatch(/^images\/uploads\/\d{6}\/\d{14}[A-Z0-9]{6}\.png$/u)
         expect(readFileContent(path.join(STORAGE_ROOT, ...file.path.split('/')))).toBeDefined()
     })
 
@@ -79,7 +79,7 @@ describe('saveUploadFile', () => {
         const file = await saveUploadFile(createUri(STORAGE_ROOT), { name: 'a.txt', bytes: TEXT_BYTES })
 
         expect(file.ext).toBe('txt')
-        expect(file.path).toMatch(/^uploads\/\d{6}\/\d{14}[A-Z0-9]{6}\.txt$/u)
+        expect(file.path).toMatch(/^images\/uploads\/\d{6}\/\d{14}[A-Z0-9]{6}\.txt$/u)
     })
 
     it('同一批落盘互不覆盖', async () => {

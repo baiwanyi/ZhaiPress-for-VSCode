@@ -1,5 +1,5 @@
 /**
- * 上传落盘与列举：把字节写进 {root}/uploads/{YYYYMM}/ 并按目录读回清单。
+ * 上传落盘与列举：把字节写进 {root}/images/uploads/{YYYYMM}/ 并按目录读回清单。
  * 复用约定：文件命名与目录分摊由 media/mediaNaming 产出（时间戳 + 随机段 + 冲突顺延），
  * 路径一律经 common/storagePath 构造；图片扩展名由魔数嗅探决定，与媒体库同一份判定。
  * 关键约束：文件名主体完全由宿主生成，原始文件名不进路径，避免同名覆盖与非法字符；
@@ -8,9 +8,11 @@
  */
 import * as vscode from 'vscode'
 import { sniffImageMime, toImageExtension } from '@modules/common/imageSniff'
+import { logger } from '@modules/common/logger'
 import { buildStorageUri } from '@modules/common/storagePath'
 import { nextMediaTarget, parseStampTime, toDatedPath } from '@modules/media/mediaNaming'
 import { UPLOAD_DIR } from '@shared/types/upload'
+import { isImageExtension } from '@shared/utils/imageExtension'
 import type { UploadCandidate } from './uploadPayload'
 
 /** 年月目录：6 位数字 */
@@ -19,6 +21,8 @@ const MONTH_DIR_PATTERN = /^\d{6}$/u
 const EXTENSION_PATTERN = /^[A-Za-z0-9]{1,10}$/u
 /** 取不到合法扩展名时的兜底 */
 const FALLBACK_EXTENSION = 'bin'
+/** 列举时并发 stat 的批大小：再高对侧栏首屏没有收益 */
+const LIST_CONCURRENCY = 4
 
 /** 已落盘文件：路径与展示字段，url 由服务层按会话签发 */
 export interface StoredUploadFile {
@@ -50,7 +54,9 @@ export function resolveUploadExtension(name: string, bytes: Uint8Array): string 
     if (mime !== null) {
         return toImageExtension(mime)
     }
-    return readExtension(name) ?? FALLBACK_EXTENSION
+    // 嗅探确认不是图片时，若原后缀是图片扩展名则强制回落 bin，避免伪装文件被当图片渲染或插入
+    const original = readExtension(name)
+    return original !== null && isImageExtension(original) ? FALLBACK_EXTENSION : (original ?? FALLBACK_EXTENSION)
 }
 
 /**
@@ -70,16 +76,29 @@ export async function saveUploadFile(root: vscode.Uri, candidate: UploadCandidat
         ext,
         byteSize: candidate.bytes.byteLength,
         month: target.month,
-        createdAt: new Date().toISOString(),
+        createdAt: parseStampTime(target.id) ?? new Date().toISOString(),
     }
 }
 
-/** 读取单个文件条目：stat 失败（并发删除）返回 null，不中断整次列举 */
+/** 是否为「路径不存在」：只对该错误降级为空，其余故障必须可观测 */
+function isMissing(error: unknown): boolean {
+    return (
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        (error.code === 'FileNotFound' || error.code === 'ENOENT')
+    )
+}
+
+/** 读取单个文件条目：不存在返回 null，真实故障记日志后跳过 */
 async function readEntry(root: vscode.Uri, monthDir: string, fileName: string): Promise<StoredUploadFile | null> {
     let stat: vscode.FileStat
     try {
         stat = await vscode.workspace.fs.stat(buildStorageUri(root, [UPLOAD_DIR, monthDir, fileName]))
-    } catch {
+    } catch (error) {
+        if (!isMissing(error)) {
+            logger.warn(`读取上传文件失败：${UPLOAD_DIR}/${monthDir}/${fileName}`)
+        }
         return null
     }
     const id = fileName.replace(/\.[^.]+$/u, '')
@@ -102,8 +121,11 @@ export async function listUploadFiles(root: vscode.Uri): Promise<StoredUploadFil
     let monthEntries: [string, vscode.FileType][]
     try {
         monthEntries = await vscode.workspace.fs.readDirectory(buildStorageUri(root, [UPLOAD_DIR]))
-    } catch {
-        // uploads 目录尚未创建：首次使用属正常
+    } catch (error) {
+        // uploads 目录尚未创建属正常；其余故障记日志，避免被伪装成空清单
+        if (!isMissing(error)) {
+            logger.warn(`读取上传目录失败：${UPLOAD_DIR}`)
+        }
         return []
     }
     const monthDirs = monthEntries
@@ -116,7 +138,10 @@ export async function listUploadFiles(root: vscode.Uri): Promise<StoredUploadFil
         let fileEntries: [string, vscode.FileType][]
         try {
             fileEntries = await vscode.workspace.fs.readDirectory(buildStorageUri(root, [UPLOAD_DIR, monthDir]))
-        } catch {
+        } catch (error) {
+            if (!isMissing(error)) {
+                logger.warn(`读取上传月份目录失败：${UPLOAD_DIR}/${monthDir}`)
+            }
             continue
         }
         const fileNames = fileEntries
@@ -124,10 +149,14 @@ export async function listUploadFiles(root: vscode.Uri): Promise<StoredUploadFil
             .map(([name]) => name)
             .sort()
             .reverse()
-        for (const fileName of fileNames) {
-            const entry = await readEntry(root, monthDir, fileName)
-            if (entry !== null) {
-                result.push(entry)
+        // 分块并发读取 stat：单条失败已被 readEntry 收口，保持结果顺序稳定
+        for (let index = 0; index < fileNames.length; index += LIST_CONCURRENCY) {
+            const batch = fileNames.slice(index, index + LIST_CONCURRENCY)
+            const loaded = await Promise.all(batch.map((name) => readEntry(root, monthDir, name)))
+            for (const entry of loaded) {
+                if (entry !== null) {
+                    result.push(entry)
+                }
             }
         }
     }
