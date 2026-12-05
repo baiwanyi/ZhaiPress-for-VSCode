@@ -1,13 +1,19 @@
 /**
- * 内容跟随：按当前文档归属把仪表盘导航到对应页面（概览首页 / 作品详情 / 公众号图文页）。
+ * 内容跟随：按当前文档归属把仪表盘导航到对应页面（概览首页 / 作品详情 / 公众号图文页 / 微博写作页）。
  * 复用 ../core/routing 的归属判定、回落判定与路由工厂，不感知页面组件，也不写 hash。
- * 关键约束：归属回落、作品跟随、公众号跟随各占一个 effect，靠 scope 三态天然互斥，同一归属只被一条规则处理；
+ * 关键约束：归属回落、作品跟随、公众号跟随、微博跟随各占一个 effect，同一归属只被一条规则处理；
  * 跟随记录在「离开文档」时复位，重新进入同一作品/文档会再跟随一次；
  * 用户点返回或停留在详情页时记录命中即短路，不会被弹回。
  */
 import { useEffect, useRef } from 'react'
 import type { DashboardContentScope, DashboardRoute } from '../core/routing'
-import { createHomeRoute, createPressProjectRoute, createWechatRoute, shouldFallbackToHome } from '../core/routing'
+import {
+    createHomeRoute,
+    createPressProjectRoute,
+    createWechatRoute,
+    createWeiboRoute,
+    shouldFallbackToHome,
+} from '../core/routing'
 
 export interface ContentFollowOptions {
     /** 当前内容归属：undefined 表示焦点不在文本编辑器、无从判定 */
@@ -22,8 +28,12 @@ export interface ContentFollowOptions {
 
 export function useContentFollow(options: ContentFollowOptions): void {
     const { activeDocumentPath, navigate, projectDirPath, route, scope } = options
+    /** 当前已在作品详情时对应的目录：把对象依赖收窄为标量，避免无关路由变化空转 */
+    const activeProjectPath = route.name === 'pressProject' ? route.dirPath : null
     /** 已跟随过的公众号文档：同一次停留只跳一次，离开图文文档时复位 */
     const followedWechatDocRef = useRef<string | null>(null)
+    /** 已跟随过的微博文档：同一次停留只跳一次，离开微博文档时复位 */
+    const followedWeiboDocRef = useRef<string | null>(null)
     /** 上次内容归属：只在归属真的换了时才决定是否回首页，用户手动进出其它页不会被弹回 */
     const lastScopeRef = useRef<DashboardContentScope | undefined>(undefined)
     /** 已跟随过的作品目录：同一次停留只跳一次，离开作品文档时复位 */
@@ -31,7 +41,7 @@ export function useContentFollow(options: ContentFollowOptions): void {
 
     /**
      * 归属回落：笔记或未保存的 untitled 等索引外文档回概览首页——
-     * 作品、公众号与微博页由各自入口进入，停在作品详情看笔记等于没切换；
+     * 作品、公众号与微博页由各自跟随逻辑进入，停在作品详情看笔记等于没切换；
      * 微博写作页不参与归属回落，用户在该页新建或打开微博文档时不应被弹回首页。
      */
     useEffect(() => {
@@ -62,6 +72,25 @@ export function useContentFollow(options: ContentFollowOptions): void {
     }, [activeDocumentPath, navigate, route.name, scope])
 
     /**
+     * 微博文档跟随：打开 weibo/ 下的文档时跳到微博写作列表。
+     * 离开微博文档即复位跟随记录，重新打开同一篇仍会跟随一次；
+     * 已在写作列表则不重复导航，用户手动返回首页后不会被弹回。
+     */
+    useEffect(() => {
+        if (scope !== 'weibo' || activeDocumentPath === null) {
+            followedWeiboDocRef.current = null
+            return
+        }
+        if (followedWeiboDocRef.current === activeDocumentPath) {
+            return
+        }
+        followedWeiboDocRef.current = activeDocumentPath
+        if (route.name !== 'weibo') {
+            navigate(createWeiboRoute())
+        }
+    }, [activeDocumentPath, navigate, route.name, scope])
+
+    /**
      * 作品跟随：按活动文档进入该作品详情，之后编辑区切换标签由 press 通道同步。
      * 空值与空串都视为「离开作品文档」：复位跟随记录，下次重新进入同一作品仍会跟随一次；
      * 已在同一作品详情时不重复导航，避免无谓重挂载。
@@ -75,9 +104,9 @@ export function useContentFollow(options: ContentFollowOptions): void {
             return
         }
         followedProjectRef.current = projectDirPath
-        if (route.name === 'pressProject' && route.dirPath === projectDirPath) {
+        if (activeProjectPath === projectDirPath) {
             return
         }
         navigate(createPressProjectRoute(projectDirPath))
-    }, [navigate, projectDirPath, route])
+    }, [activeProjectPath, navigate, projectDirPath])
 }
