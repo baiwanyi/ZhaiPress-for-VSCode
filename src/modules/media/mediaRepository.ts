@@ -19,6 +19,24 @@ import type {
 import { isPressLoreKind, type PressLoreKind } from '@shared/types/press'
 import type Database from 'better-sqlite3'
 
+/** 预编译语句缓存：better-sqlite3 不缓存 prepare，按库实例复用避免批量对账重复编译 */
+const statements = new WeakMap<Database.Database, Map<string, Database.Statement>>()
+
+/** 取预编译语句：同库同 SQL 只编译一次 */
+function statement(db: Database.Database, sql: string): Database.Statement {
+    let cache = statements.get(db)
+    if (cache === undefined) {
+        cache = new Map()
+        statements.set(db, cache)
+    }
+    let prepared = cache.get(sql)
+    if (prepared === undefined) {
+        prepared = db.prepare(sql)
+        cache.set(sql, prepared)
+    }
+    return prepared
+}
+
 /** 主表行：字段名与 DDL 一致，仅在仓储内部使用 */
 interface MediaRow {
     id: string
@@ -100,6 +118,35 @@ export interface ScannedMedia {
     createdAt: string
 }
 
+/** 枚举守卫：DB 字符串必须落在白名单内才作为联合类型使用，脏值回落安全默认 */
+function isMediaScope(value: string): value is MediaScope {
+    return value === 'press' || value === 'note' || value === 'wechat' || value === 'general'
+}
+
+function isMediaOrigin(value: string): value is MediaOrigin {
+    return value === 'generate' || value === 'upload'
+}
+
+function isMediaKind(value: string): value is MediaKind {
+    return value === 'portrait' || value === 'lore' || value === 'photo' || value === 'unknown'
+}
+
+function isMediaRefType(value: string): value is MediaRefType {
+    return (
+        value === 'press_cover' ||
+        value === 'character_cover' ||
+        value === 'lore_cover' ||
+        value === 'chapter' ||
+        value === 'note' ||
+        value === 'article' ||
+        value === 'external'
+    )
+}
+
+function isMediaRefScope(value: string): value is MediaRefScope {
+    return value === 'storage' || value === 'absolute'
+}
+
 /** 行转领域对象：单点维护字段映射，避免各处手写 */
 function toStoredMedia(row: MediaRow): StoredMedia {
     return {
@@ -109,9 +156,9 @@ function toStoredMedia(row: MediaRow): StoredMedia {
         byteSize: row.byte_size,
         month: row.month,
         createdAt: row.created_at,
-        scope: row.scope as MediaScope,
-        origin: row.origin as MediaOrigin,
-        kind: row.kind as MediaKind,
+        scope: isMediaScope(row.scope) ? row.scope : 'general',
+        origin: isMediaOrigin(row.origin) ? row.origin : 'upload',
+        kind: isMediaKind(row.kind) ? row.kind : 'unknown',
         pressPath: row.press_path,
         pressName: row.press_name,
         characterId: row.character_id,
@@ -127,9 +174,9 @@ function toStoredMedia(row: MediaRow): StoredMedia {
 /** 引用行转领域对象 */
 function toUsageItem(row: UsageRow): MediaUsageItem {
     return {
-        refType: row.ref_type as MediaRefType,
+        refType: isMediaRefType(row.ref_type) ? row.ref_type : 'external',
         refPath: row.ref_path,
-        refScope: row.ref_scope as MediaRefScope,
+        refScope: isMediaRefScope(row.ref_scope) ? row.ref_scope : 'storage',
         refId: row.ref_id,
         refTitle: row.ref_title,
         refAnchor: row.ref_anchor,
@@ -146,7 +193,7 @@ const SELECT_MEDIA = `
 
 /** 写入媒体：已存在时只纠正 path / month / missing，出处保持首次写入的值 */
 export function insertMedia(db: Database.Database, record: MediaRecord): void {
-    db.prepare(
+    statement(db,
         `INSERT INTO media (
             id, path, ext, byte_size, month, created_at, scope, origin, kind,
             press_path, press_name, character_id, character_name, lore_kind, lore_id, lore_name,
@@ -224,12 +271,12 @@ export function deleteMedia(db: Database.Database, id: string): void {
 
 /** 标记文件是否仍在磁盘：missing 只是展示标记，不删行，避免引用信息一起丢失 */
 export function markMediaMissing(db: Database.Database, id: string, missing: boolean): void {
-    db.prepare('UPDATE media SET missing = ? WHERE id = ?').run(missing ? 1 : 0, id)
+    statement(db, 'UPDATE media SET missing = ? WHERE id = ?').run(missing ? 1 : 0, id)
 }
 
 /** 纠正路径与年月：文件被移动到别的年月目录时保持引用不断 */
 export function updateMediaPath(db: Database.Database, id: string, mediaPath: string, month: string): void {
-    db.prepare('UPDATE media SET path = ?, month = ?, missing = 0 WHERE id = ?').run(mediaPath, month, id)
+    statement(db, 'UPDATE media SET path = ?, month = ?, missing = 0 WHERE id = ?').run(mediaPath, month, id)
 }
 
 /** 全部媒体的 id 与路径：扫描对账时与磁盘清单比对 */

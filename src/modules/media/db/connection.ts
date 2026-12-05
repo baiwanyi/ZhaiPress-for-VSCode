@@ -42,8 +42,13 @@ const connections = new Map<string, MediaDatabase>()
 function openAt(filePath: string): { db: Database.Database; isRecovered: boolean } {
     fs.mkdirSync(path.dirname(filePath), { recursive: true })
     const db = new Database(filePath)
-    for (const pragma of PRAGMAS) {
-        db.exec(pragma)
+    try {
+        for (const pragma of PRAGMAS) {
+            db.exec(pragma)
+        }
+    } catch (error) {
+        db.close()
+        throw error
     }
     try {
         const check = db.pragma('quick_check', { simple: true })

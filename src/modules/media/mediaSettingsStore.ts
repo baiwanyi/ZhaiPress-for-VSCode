@@ -1,5 +1,5 @@
 /**
- * 生图参数存储：每张图的出图参数按月目录聚合为 imagegen/{YYYYMM}/settings.json，键为媒体 id。
+ * 生图参数存储：每张图的出图参数按月目录聚合为 images/imagegen/{YYYYMM}/settings.json，键为媒体 id。
  * 复用约定：路径一律经 common/storagePath 构造，年月目录由媒体相对路径推导，不另算时钟；
  * 记录收窄统一走 @shared/utils/mediaParameters，非法条目整条丢弃，本文件不再自行校验字段。
  * 关键约束：索引库不再保存 prompt / ratio / style / enhancedFrom 四项，本文件是唯一来源；
@@ -18,13 +18,17 @@ const SETTINGS_FILE = 'settings.json'
 /** 年月目录：6 位数字 */
 const MONTH_DIR_PATTERN = /^\d{6}$/u
 
-/** 由媒体相对路径取年月目录：imagegen/{YYYYMM}/{文件}；形态不符返回 null */
+/** 由媒体相对路径取年月目录：images/imagegen/{YYYYMM}/{文件}；形态不符返回 null */
 export function toMonthDir(mediaPath: string): string | null {
-    const segments = mediaPath.split('/')
-    if (segments.length !== 3 || segments[0] !== MEDIA_DIR) {
+    const prefix = `${MEDIA_DIR}/`
+    if (!mediaPath.startsWith(prefix)) {
         return null
     }
-    const monthDir = segments[1] ?? ''
+    const segments = mediaPath.slice(prefix.length).split('/')
+    if (segments.length !== 2) {
+        return null
+    }
+    const monthDir = segments[0] ?? ''
     return MONTH_DIR_PATTERN.test(monthDir) ? monthDir : null
 }
 
@@ -70,6 +74,23 @@ async function readParametersFile(uri: vscode.Uri): Promise<Record<string, Media
     }
 }
 
+/** 按存储根与年月串行化读改写：并发出图时避免后写覆盖先写 */
+const writeChains = new Map<string, Promise<void>>()
+
+/** 在同一链上依次执行任务；前一条失败不影响后续，链清空后自动移除 */
+async function inWriteChain(key: string, task: () => Promise<void>): Promise<void> {
+    const previous = writeChains.get(key) ?? Promise.resolve()
+    const next = previous.then(task, task)
+    writeChains.set(key, next)
+    const clear = (): void => {
+        if (writeChains.get(key) === next) {
+            writeChains.delete(key)
+        }
+    }
+    void next.then(clear, clear)
+    return next
+}
+
 /** 原子写整份参数文件：先写临时文件再覆盖改名，读到半截文件的窗口为零 */
 async function writeParametersFile(
     root: vscode.Uri,
@@ -79,7 +100,10 @@ async function writeParametersFile(
     const dirUri = buildStorageUri(root, [MEDIA_DIR, monthDir])
     await vscode.workspace.fs.createDirectory(dirUri)
     const target = vscode.Uri.joinPath(dirUri, SETTINGS_FILE)
-    const temp = vscode.Uri.joinPath(dirUri, `${SETTINGS_FILE}.tmp-${String(Date.now())}`)
+    const temp = vscode.Uri.joinPath(
+        dirUri,
+        `${SETTINGS_FILE}.tmp-${String(Date.now())}-${Math.random().toString(36).slice(2, 10)}`,
+    )
     const content = Buffer.from(JSON.stringify(value, null, 4), 'utf8')
     await vscode.workspace.fs.writeFile(temp, content)
     await vscode.workspace.fs.rename(temp, target, { overwrite: true })
@@ -113,8 +137,11 @@ export async function writeMediaParameters(
     if (monthDir === null) {
         throw new Error(`媒体路径不合法，无法写入生图参数：${mediaPath}`)
     }
-    const all = await readMonthParameters(root, monthDir)
-    await writeParametersFile(root, monthDir, { ...all, [readMediaIdFromPath(mediaPath)]: params })
+    const key = `${root.fsPath}/${monthDir}`
+    await inWriteChain(key, async (): Promise<void> => {
+        const all = await readMonthParameters(root, monthDir)
+        await writeParametersFile(root, monthDir, { ...all, [readMediaIdFromPath(mediaPath)]: params })
+    })
 }
 
 /** 删除单张图片的参数：整份重写，目标键移除；文件里已无其它记录时保留空对象 */
@@ -123,12 +150,15 @@ export async function removeMediaParameters(root: vscode.Uri, mediaPath: string)
     if (monthDir === null) {
         return
     }
-    const all = await readMonthParameters(root, monthDir)
-    const id = readMediaIdFromPath(mediaPath)
-    if (!(id in all)) {
-        return
-    }
-    const next = { ...all }
-    delete next[id]
-    await writeParametersFile(root, monthDir, next)
+    const key = `${root.fsPath}/${monthDir}`
+    await inWriteChain(key, async (): Promise<void> => {
+        const all = await readMonthParameters(root, monthDir)
+        const id = readMediaIdFromPath(mediaPath)
+        if (!(id in all)) {
+            return
+        }
+        const next = { ...all }
+        delete next[id]
+        await writeParametersFile(root, monthDir, next)
+    })
 }

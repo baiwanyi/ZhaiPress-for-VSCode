@@ -1,7 +1,8 @@
 /**
  * 媒体引用服务：登记与重建「图片被谁使用」的关系，覆盖作品封面、角色/条目封面与正文引用。
  * 复用约定：路径一律相对存储根，文档遍历走整个作品目录（章节与自定义文档一视同仁）、notes 目录与公众号批次目录，扩展名固定 md；
- * 正文引用同时识别四种写法——@zhai/ 存储根引用、imagegen/ 相对路径、文档同级 assets/ 副本名、存储根内绝对路径；
+ * 正文引用同时识别五种写法——@images/ 图片别名、@zhai/ 存储根引用、images/imagegen/ 相对路径、
+ * 文档同级 assets/ 副本名、存储根内绝对路径；
  * 写入复用 mediaRepository 的 insertUsage / replaceUsagesOfDocument，不另写一份 SQL。
  * 关键约束：引用按文档整篇替换（先删后插），同一文档内多次引用同一张图只留一行，避免引用数虚高；
  * 找不到对应媒体的引用记为 stale 且不落库，防止把已删除的图重新挂回来；
@@ -19,8 +20,9 @@ import { buildStorageUri } from '@modules/common/storagePath'
 import type { MediaRefType } from '@shared/types/media'
 import { STOCK_DIR } from '@shared/types/stock'
 import { WECHAT_MODULE_DIR } from '@shared/types/wechat'
-import { isZhaiPath, readZhaiRelativePath } from '@shared/utils/zhaiPath'
+import { readStorageRelativePath } from '@shared/utils/zhaiPath'
 import { insertUsage, listExternalRefs, listMediaPaths, replaceUsagesOfDocument } from './mediaRepository'
+import { toRootRelativePath } from './utils/path'
 import type { UsageRecord } from './mediaRepository'
 import type Database from 'better-sqlite3'
 
@@ -83,26 +85,25 @@ function normalizeReference(raw: string): string {
 }
 
 /**
- * 是否在线图库引用：unsplash/ 下的图按设计不进 media 表，因此「查不到」不等于失效。
+ * 是否在线图库引用：images/unsplash/ 下的图按设计不进 media 表，因此「查不到」不等于失效。
  * 关键约束：必须与 stale 分开统计，否则媒体详情会对引用过在线图库的文档误报「引用已失效」。
  */
 function isStockLibraryReference(raw: string): boolean {
     const normalized = normalizeReference(raw)
-    if (isZhaiPath(normalized)) {
-        const relative = readZhaiRelativePath(normalized)
-        return relative !== null && relative.startsWith(`${STOCK_DIR}/`)
-    }
-    return normalized.startsWith(`${STOCK_DIR}/`)
+    const relative = readStorageRelativePath(normalized)
+    return (
+        (relative !== null && relative.startsWith(`${STOCK_DIR}/`)) || normalized.startsWith(`${STOCK_DIR}/`)
+    )
 }
 
-/** 把绝对路径归一为存储根相对路径：不在存储根内返回 null */
-function toStorageRelative(absolutePath: string): string | null {
-    const rootPath = resolveStorageRoot().fsPath
-    const relative = path.relative(path.resolve(rootPath), path.resolve(absolutePath))
-    if (relative.startsWith('..') || path.isAbsolute(relative)) {
-        return null
+/** 按相对路径查 id，未命中时用文件名主干回查：媒体条目 id 即文件名主干 */
+function resolveByPathOrId(relative: string, lookup: MediaLookup): string | null {
+    const byPath = lookup.byPath.get(relative)
+    if (byPath !== undefined) {
+        return byPath
     }
-    return relative.split(path.sep).join('/')
+    const stem = relative.split('/').pop()?.replace(/\.[^.]+$/u, '') ?? ''
+    return lookup.byId.get(stem) ?? null
 }
 
 /**
@@ -111,51 +112,17 @@ function toStorageRelative(absolutePath: string): string | null {
  */
 function resolveReference(documentDir: string, raw: string, lookup: MediaLookup): string | null {
     const normalized = normalizeReference(raw)
-    // 存储根引用（@zhai/…）：路径本身已是存储根相对形态，不需要再按文档目录拼接
-    if (isZhaiPath(normalized)) {
-        const relative = readZhaiRelativePath(normalized)
-        if (relative === null) {
-            return null
-        }
-        const byPath = lookup.byPath.get(relative)
-        if (byPath !== undefined) {
-            return byPath
-        }
-        return (
-            lookup.byId.get(
-                relative
-                    .split('/')
-                    .pop()
-                    ?.replace(/\.[^.]+$/u, '') ?? '',
-            ) ?? null
-        )
+    // 存储根别名（@zhai/…、@images/…）：路径本身已是存储根相对形态，不需要再按文档目录拼接
+    const aliasRelative = readStorageRelativePath(normalized)
+    if (aliasRelative !== null) {
+        return resolveByPathOrId(aliasRelative, lookup)
     }
     if (path.isAbsolute(normalized)) {
-        const relative = toStorageRelative(normalized)
-        if (relative === null) {
-            return null
-        }
-        const byPath = lookup.byPath.get(relative)
-        if (byPath !== undefined) {
-            return byPath
-        }
-        return (
-            lookup.byId.get(
-                relative
-                    .split('/')
-                    .pop()
-                    ?.replace(/\.[^.]+$/u, '') ?? '',
-            ) ?? null
-        )
+        const relative = toRootRelativePath(resolveStorageRoot(), normalized)
+        return relative === null ? null : resolveByPathOrId(relative, lookup)
     }
     const absolute = path.posix.resolve('/', documentDir, normalized).replace(/^\/+/u, '')
-    const direct = lookup.byPath.get(absolute)
-    if (direct !== undefined) {
-        return direct
-    }
-    // 兼容迁移期的 assets 副本：同一张图被复制到文档同级目录，文件名主干与媒体 id 相同
-    const fileName = absolute.split('/').pop() ?? ''
-    return lookup.byId.get(fileName.replace(/\.[^.]+$/u, '')) ?? null
+    return resolveByPathOrId(absolute, lookup)
 }
 
 /** 解析结果：引用列表 + 未命中的数量 */
@@ -427,26 +394,74 @@ function collectDocumentUsages(
 }
 
 /**
+ * 扫描单一模块下的 md 文档：笔记与公众号同构，只以 refType 区分。
+ * 关键约束：脏文档跳过、读不到跳过；引用按文档整篇替换，统计在调用方汇总。
+ */
+async function scanSimpleDocs(
+    db: Database.Database,
+    root: vscode.Uri,
+    lookup: MediaLookup,
+    dirty: ReadonlySet<string>,
+    outcome: ReferenceScanOutcome,
+    moduleDir: string,
+    refType: 'note' | 'article',
+): Promise<void> {
+    for (const [entryName, entryType] of await readDirectory(root, moduleDir)) {
+        if (entryType !== vscode.FileType.Directory) {
+            continue
+        }
+        const dirPath = `${moduleDir}/${entryName}`
+        for (const [name, fileType] of await readDirectory(root, dirPath)) {
+            if (fileType !== vscode.FileType.File || !MARKDOWN_PATTERN.test(name)) {
+                continue
+            }
+            const documentPath = `${dirPath}/${name}`
+            if (isDirtyDocument(root, documentPath, dirty)) {
+                continue
+            }
+            const text = await readDocument(root, documentPath)
+            if (text === null) {
+                continue
+            }
+            const { references, stale } = parseImageReferences(text, documentPath, lookup)
+            outcome.stale += stale
+            replaceUsagesOfDocument(
+                db,
+                documentPath,
+                references.map((reference) => ({
+                    mediaId: reference.mediaId,
+                    usage: {
+                        refType,
+                        refPath: documentPath,
+                        refScope: 'storage' as const,
+                        refId: null,
+                        refTitle: toDocumentTitle(name),
+                        refAnchor: reference.refAnchor,
+                    },
+                })),
+            )
+            outcome.documents += 1
+            outcome.usages += references.length
+        }
+    }
+}
+
+/**
  * 重建引用：扫描作品文档与笔记，按文档整篇替换引用记录。
  * @param readPressCover 作品封面指针读取：值为媒体相对路径，用于补登 press_cover
- * @param onlyDirPath 只扫某个作品，缺省扫全部
  */
 export async function rescanReferences(
     db: Database.Database,
     readPressCover: PressCoverReader,
-    onlyDirPath?: string,
 ): Promise<ReferenceScanOutcome> {
     const root = resolveStorageRoot()
     const lookup = buildLookup(listMediaPaths(db))
     /** 脏文档按编辑器内容为准：它们的引用由插入时登记，重扫不得用磁盘旧文本覆盖 */
     const dirty = collectDirtyDocuments()
     const outcome: ReferenceScanOutcome = { documents: 0, usages: 0, stale: 0 }
-    const projectDirs =
-        onlyDirPath === undefined
-            ? (await readDirectory(root, 'press'))
-                  .filter(([, type]) => type === vscode.FileType.Directory)
-                  .map(([name]) => `press/${name}`)
-            : [onlyDirPath]
+    const projectDirs = (await readDirectory(root, 'press'))
+        .filter(([, type]) => type === vscode.FileType.Directory)
+        .map(([name]) => `press/${name}`)
 
     for (const dirPath of projectDirs) {
         const projectName = dirPath.split('/')[1] ?? dirPath
@@ -480,92 +495,21 @@ export async function rescanReferences(
         }
     }
 
-    // 笔记：notes/{YYYYMM}/*.md
-    for (const [monthDir, monthType] of await readDirectory(root, 'notes')) {
-        if (monthType !== vscode.FileType.Directory) {
-            continue
-        }
-        for (const [name, fileType] of await readDirectory(root, `notes/${monthDir}`)) {
-            if (fileType !== vscode.FileType.File || !MARKDOWN_PATTERN.test(name)) {
-                continue
-            }
-            const documentPath = `notes/${monthDir}/${name}`
-            if (isDirtyDocument(root, documentPath, dirty)) {
-                continue
-            }
-            const text = await readDocument(root, documentPath)
-            if (text === null) {
-                continue
-            }
-            const { references, stale } = parseImageReferences(text, documentPath, lookup)
-            outcome.stale += stale
-            replaceUsagesOfDocument(
-                db,
-                documentPath,
-                references.map((reference) => ({
-                    mediaId: reference.mediaId,
-                    usage: {
-                        refType: 'note',
-                        refPath: documentPath,
-                        refScope: 'storage' as const,
-                        refId: null,
-                        refTitle: toDocumentTitle(name),
-                        refAnchor: reference.refAnchor,
-                    },
-                })),
-            )
-            outcome.documents += 1
-            outcome.usages += references.length
-        }
-    }
-
-    // 公众号批次文章：wechat/YYYYMMDD-HHmm-NN/*.md，与笔记一样只按正文图片解析
-    for (const [issueDir, issueType] of await readDirectory(root, WECHAT_MODULE_DIR)) {
-        if (issueType !== vscode.FileType.Directory) {
-            continue
-        }
-        const dirPath = `${WECHAT_MODULE_DIR}/${issueDir}`
-        for (const [name, fileType] of await readDirectory(root, dirPath)) {
-            if (fileType !== vscode.FileType.File || !MARKDOWN_PATTERN.test(name)) {
-                continue
-            }
-            const documentPath = `${dirPath}/${name}`
-            if (isDirtyDocument(root, documentPath, dirty)) {
-                continue
-            }
-            const text = await readDocument(root, documentPath)
-            if (text === null) {
-                continue
-            }
-            const { references, stale } = parseImageReferences(text, documentPath, lookup)
-            outcome.stale += stale
-            replaceUsagesOfDocument(
-                db,
-                documentPath,
-                references.map((reference) => ({
-                    mediaId: reference.mediaId,
-                    usage: {
-                        refType: 'article' as const,
-                        refPath: documentPath,
-                        refScope: 'storage' as const,
-                        refId: null,
-                        refTitle: toDocumentTitle(name),
-                        refAnchor: reference.refAnchor,
-                    },
-                })),
-            )
-            outcome.documents += 1
-            outcome.usages += references.length
-        }
-    }
+    // 笔记：notes/{YYYYMM}/*.md；公众号批次文章：wechat/YYYYMMDD-HHmm-NN/*.md
+    await scanSimpleDocs(db, root, lookup, dirty, outcome, 'notes', 'note')
+    await scanSimpleDocs(db, root, lookup, dirty, outcome, WECHAT_MODULE_DIR, 'article')
     // 存储根外的文档（ref_type = external）既不在作品目录也不在 notes/公众号目录，来源无法枚举，
     // 只能按既有引用记录逐条校验：文档被删或移走时清掉它的引用，避免引用数长期虚高、删除提示误报。
     // 文档仍在时不做重解析——绝对路径的目录基准与 posix 口径不同，按磁盘文本重算容易把引用算错
-    for (const ref of listExternalRefs(db)) {
-        const isExisting =
-            ref.refScope === 'absolute' ? await isAbsoluteFileExisting(ref.refPath) : await fileExists(root, ref.refPath)
-        if (!isExisting) {
-            replaceUsagesOfDocument(db, ref.refPath, [])
+    const externalRefs = listExternalRefs(db)
+    const existence = await Promise.all(
+        externalRefs.map((ref) =>
+            ref.refScope === 'absolute' ? isAbsoluteFileExisting(ref.refPath) : fileExists(root, ref.refPath),
+        ),
+    )
+    for (let index = 0; index < externalRefs.length; index += 1) {
+        if (existence[index] === false) {
+            replaceUsagesOfDocument(db, externalRefs[index]?.refPath ?? '', [])
         }
     }
     return outcome

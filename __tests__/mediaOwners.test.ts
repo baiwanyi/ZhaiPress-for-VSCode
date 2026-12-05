@@ -44,14 +44,14 @@ describe('groupOwners', () => {
 
     it('公众号按图文聚合，不按单篇文章', () => {
         const owners = groupOwners([
-            usage({ refType: 'article', refPath: 'wechat/wx123/post/20261103/a.md', refTitle: 'A' }),
-            usage({ refType: 'article', refPath: 'wechat/wx123/post/20261103/b.md', refTitle: 'B' }),
-            usage({ refType: 'article', refPath: 'wechat/wx123/post/20261020/c.md', refTitle: 'C' }),
+            usage({ refType: 'article', refPath: 'wechat/20261103-1200-01/a.md', refTitle: 'A' }),
+            usage({ refType: 'article', refPath: 'wechat/20261103-1200-01/b.md', refTitle: 'B' }),
+            usage({ refType: 'article', refPath: 'wechat/20261020-1200-01/c.md', refTitle: 'C' }),
         ])
 
         expect(owners).toHaveLength(2)
-        expect(owners[0]).toMatchObject({ type: 'wechat', id: 'wechat/wx123/post/20261103', refCount: 2 })
-        expect(owners[0]?.label).toBe('图文 20261103')
+        expect(owners[0]).toMatchObject({ type: 'wechat', id: 'wechat/20261103-1200-01', refCount: 2 })
+        expect(owners[0]?.label).toBe('图文 20261103-1200-01')
     })
 
     it('存储根外文档单列，整体按 作品 → 笔记 → 公众号 → 文档 排序', () => {
@@ -59,7 +59,7 @@ describe('groupOwners', () => {
             usage({ refType: 'external', refPath: 'd:/其他/说明.md', refScope: 'absolute', refTitle: '说明' }),
             usage({}),
             usage({ refType: 'note', refPath: 'notes/202611/周会纪要.md', refTitle: '周会纪要' }),
-            usage({ refType: 'article', refPath: 'wechat/wx123/post/20261103/a.md', refTitle: 'A' }),
+            usage({ refType: 'article', refPath: 'wechat/20261103-1200-01/a.md', refTitle: 'A' }),
         ])
 
         expect(owners.map((owner) => owner.type)).toEqual(['press', 'note', 'wechat', 'external'])

@@ -2,16 +2,14 @@
  * 媒体库服务：列举、详情、删除、设封面、插入正文与复制，是媒体页与角色/设定页共用的唯一数据入口。
  * 复用约定：索引读写走 mediaRepository，磁盘扫描走 mediaScan，引用重建走 mediaReferenceService；
  * 作品封面指针沿用 PressCoverStore（press.db meta 表），路径与片段校验复用 common/storagePath；
- * 插入正文写 `@zhai/{存储根相对路径}` 而不是复制副本，文档移动后引用仍有效。
+ * 插入正文写 `@images/{存储根相对路径}` 而不是复制副本，文档移动后引用仍有效。
  * 关键约束：磁盘是唯一事实来源——列举前先做一次节流对账（目录遍历），补录手工放入的图片与标记丢失；
  * 出图参数随图片同目录落 settings.json，索引库不再保存，详情按需读取；
  * 前端只传媒体 id，路径一律由表查得后再校验 imagegen/{YYYYMM}/ 形态，不接受任意路径；
  * 删除前不回退引用，而是把引用清单一并回传给前端二次确认；封面被删时回退到该作品出处的最新一张。
  */
-import * as path from 'node:path'
 import * as vscode from 'vscode'
 import { writeImageToClipboard } from '@modules/common/clipboardImage'
-import { resolveStorageRoot } from '@modules/common/config'
 import { resolveMarkdownEditor } from '@modules/common/insertTarget'
 import { logger } from '@modules/common/logger'
 import { buildBlockInsertion, readBlockContext } from '@modules/common/markdownBlock'
@@ -35,7 +33,8 @@ import type {
 import type { MediaParameters } from '@shared/types/mediaParameters'
 import { isMediaId, isMediaMonth, readMediaIdFromPath } from '@shared/types/mediaPath'
 import { WECHAT_MODULE_DIR } from '@shared/types/wechat'
-import { ZHAI_PATH_PREFIX } from '@shared/utils/zhaiPath'
+import { readMethodPayload } from '@shared/utils/payload'
+import { toStorageRefPath } from '@shared/utils/zhaiPath'
 import { MAX_BATCH_DELETE } from './constants'
 import { groupOwners } from './mediaOwners'
 import { clearCoverUsage, rescanReferences, setCoverUsage } from './mediaReferenceService'
@@ -54,6 +53,7 @@ import {
 } from './mediaRepository'
 import { reconcileMedia, scanMediaFiles } from './mediaScan'
 import { readMediaParameters, removeMediaParameters } from './mediaSettingsStore'
+import { toRootRelativePath } from './utils/path'
 import type { MediaDatabase } from './db/connection'
 import type { StoredMedia } from './mediaRepository'
 
@@ -64,18 +64,22 @@ const RESCAN_INTERVAL_MS = 5 * 60_000
 /** 全量对账时刻在 media_meta 里的键 */
 const RESCAN_META_KEY = 'last_full_scan_at'
 
-/** 依赖注入：数据库按当前存储根懒打开，封面指针复用写作管理库 */
+/** 依赖注入：数据库按当前存储根懒打开，封面指针复用写作管理库，存储根由外部提供便于替换 */
 interface MediaServiceDeps {
     openDatabase: () => MediaDatabase
     coverStore: PressCoverStore
+    getStorageRoot: () => vscode.Uri
 }
 
 /**
  * 把仓库记录转成协议条目：url 由宿主签发，仅本次会话有效。
  * 出图参数不在索引库里，这里一律置空，由详情接口按需从同目录 settings.json 补齐。
  */
-function toMediaItem(row: StoredMedia, toWebviewUri: (uri: vscode.Uri) => string): MediaItem {
-    const root = resolveStorageRoot()
+function toMediaItem(
+    row: StoredMedia,
+    root: vscode.Uri,
+    toWebviewUri: (uri: vscode.Uri) => string,
+): MediaItem {
     return {
         id: row.id,
         path: row.path,
@@ -117,17 +121,9 @@ function withParameters(item: MediaItem, params: MediaParameters | null): MediaI
     }
 }
 
-/** 入参收窄：非对象一律拒绝 */
-function readPayload(payload: unknown, method: string): Record<string, unknown> {
-    if (typeof payload !== 'object' || payload === null) {
-        throw new Error(`${method} 缺少参数`)
-    }
-    return payload as Record<string, unknown>
-}
-
 /** 读取媒体标识：只接受新命名，旧命名请先迁移 */
 function readMediaId(payload: unknown, method: string): string {
-    const value = readPayload(payload, method).id
+    const value = readMethodPayload(payload, method).id
     if (!isMediaId(value)) {
         throw new Error(`${method} 缺少合法的图片标识`)
     }
@@ -145,7 +141,7 @@ function readListMonth(payload: unknown): string | null {
 
 /** 批量删除入参：去重、限长，任一项不是合法 id 即整单拒绝 */
 function readMediaIds(payload: unknown): string[] {
-    const raw = readPayload(payload, 'media/deleteBatch').ids
+    const raw = readMethodPayload(payload, 'media/deleteBatch').ids
     const ids = Array.isArray(raw) ? raw.filter((item): item is string => typeof item === 'string') : []
     if (ids.length === 0) {
         throw new Error('缺少待删除的图片标识')
@@ -161,16 +157,6 @@ function readMediaIds(payload: unknown): string[] {
         }
     }
     return unique
-}
-
-/** 把绝对路径归一为存储根相对路径：不在存储根内返回 null（外部文档） */
-function toStorageRelative(fsPath: string): string | null {
-    const rootPath = resolveStorageRoot().fsPath
-    const relative = path.relative(path.resolve(rootPath), path.resolve(fsPath))
-    if (relative.startsWith('..') || path.isAbsolute(relative)) {
-        return null
-    }
-    return relative.split(path.sep).join('/')
 }
 
 /** 按文档位置判定引用类型：作品章节、笔记、公众号文章或外部文档 */
@@ -216,7 +202,7 @@ export class MediaLibraryService {
         const { db } = this.deps.openDatabase()
         const month = readListMonth(payload)
         return {
-            items: listMedia(db, month).map((row) => toMediaItem(row, toWebviewUri)),
+            items: listMedia(db, month).map((row) => toMediaItem(row, this.deps.getStorageRoot(), toWebviewUri)),
             months: listMonths(db),
             total: countMedia(db),
         }
@@ -230,10 +216,11 @@ export class MediaLibraryService {
         if (row === null) {
             throw new Error('图片不存在或已被删除')
         }
-        const params = await readMediaParameters(resolveStorageRoot(), row.path)
+        const root = this.deps.getStorageRoot()
+        const params = await readMediaParameters(root, row.path)
         const usages = listUsages(db, id)
         return {
-            item: withParameters(toMediaItem(row, toWebviewUri), params),
+            item: withParameters(toMediaItem(row, root, toWebviewUri), params),
             usages,
             owners: groupOwners(usages),
         }
@@ -257,7 +244,7 @@ export class MediaLibraryService {
         // 回退候选必须在删行之前算好：删完之后就查不到该角色/条目还剩哪些图
         const characterCoverFallbacks = this.collectCoverFallbacks(db, row, 'character')
         const loreCoverFallbacks = this.collectCoverFallbacks(db, row, 'lore')
-        const target = buildStorageUri(resolveStorageRoot(), row.path.split('/'))
+        const target = buildStorageUri(this.deps.getStorageRoot(), row.path.split('/'))
         try {
             await deleteResource(target, false)
         } catch (error) {
@@ -293,7 +280,7 @@ export class MediaLibraryService {
             }
             const usages = listUsages(db, id)
             try {
-                await deleteResource(buildStorageUri(resolveStorageRoot(), row.path.split('/')), false)
+                await deleteResource(buildStorageUri(this.deps.getStorageRoot(), row.path.split('/')), false)
             } catch (error) {
                 logger.error(`批量删除中的单张失败：${row.path}`, error)
                 removals.push({ id, removed: false })
@@ -313,7 +300,7 @@ export class MediaLibraryService {
     /** 设为作品封面：写指针 + 登记引用，供设定页只读展示 */
     public async setCover(payload: unknown): Promise<MediaSetCoverResult> {
         const id = readMediaId(payload, 'media/setCover')
-        const rawDirPath = readPayload(payload, 'media/setCover').pressPath
+        const rawDirPath = readMethodPayload(payload, 'media/setCover').pressPath
         if (typeof rawDirPath !== 'string' || rawDirPath.length === 0) {
             throw new Error('media/setCover 缺少作品目录')
         }
@@ -323,7 +310,7 @@ export class MediaLibraryService {
         if (row === null) {
             throw new Error('图片不存在或已被删除')
         }
-        const target = buildStorageUri(resolveStorageRoot(), row.path.split('/'))
+        const target = buildStorageUri(this.deps.getStorageRoot(), row.path.split('/'))
         if (!(await isPathExisting(target))) {
             throw new Error('图片文件已不存在，请刷新列表')
         }
@@ -338,7 +325,7 @@ export class MediaLibraryService {
     }
 
     /**
-     * 插入到当前编辑器光标处：写 @zhai/ 存储根引用，不复制副本。
+     * 插入到当前编辑器光标处：写 @images/ 存储根引用，不复制副本。
      * 该写法与文档位置无关，文档或作品目录移动后依旧有效，因此不再按文档目录算相对路径。
      */
     public async insert(payload: unknown): Promise<MediaInsertResult> {
@@ -348,7 +335,7 @@ export class MediaLibraryService {
         if (row === null) {
             throw new Error('图片不存在或已被删除')
         }
-        const root = resolveStorageRoot()
+        const root = this.deps.getStorageRoot()
         const source = buildStorageUri(root, row.path.split('/'))
         if (!(await isPathExisting(source))) {
             throw new Error('图片文件已不存在，请刷新列表')
@@ -365,9 +352,9 @@ export class MediaLibraryService {
             return { inserted: false, reason: 'not-markdown' }
         }
         const documentPath = document.uri.fsPath
-        const documentRelative = toStorageRelative(documentPath)
-        const refPath = `${ZHAI_PATH_PREFIX}${row.path}`
-        const alt = toAltText(row).replaceAll('[', '').replaceAll(']', '')
+        const documentRelative = toRootRelativePath(this.deps.getStorageRoot(),documentPath)
+        const refPath = toStorageRefPath(row.path)
+        const alt = toAltText(row).replace(/[[\]()\\\r\n]/gu, '')
         const snippet = `![${alt}](${refPath})`
         const insertAt = editor.selection.active
         // 引用自成一段：光标夹在行中间时先断开当前行，前后各留一个空行
@@ -407,7 +394,7 @@ export class MediaLibraryService {
         if (row === null) {
             throw new Error('图片不存在或已被删除')
         }
-        const target = buildStorageUri(resolveStorageRoot(), row.path.split('/'))
+        const target = buildStorageUri(this.deps.getStorageRoot(), row.path.split('/'))
         const outcome = await writeImageToClipboard(target.fsPath, row.ext)
         return outcome === 'copied' ? { copied: true } : { copied: false, reason: outcome }
     }
@@ -423,7 +410,7 @@ export class MediaLibraryService {
             return { skipped: true, indexed: 0, missing: 0, corrected: 0, stale: 0 }
         }
         const mediaDb = this.deps.openDatabase()
-        const files = await scanMediaFiles(resolveStorageRoot())
+        const files = await scanMediaFiles(this.deps.getStorageRoot())
         const reconcile = reconcileMedia(mediaDb, files)
         const references = await rescanReferences(mediaDb.db, (dirPath) => this.deps.coverStore.read(dirPath))
         this.lastReconcileAt = Date.now()
@@ -468,7 +455,7 @@ export class MediaLibraryService {
         this.lastReconcileAt = now
         try {
             const mediaDb = this.deps.openDatabase()
-            reconcileMedia(mediaDb, await scanMediaFiles(resolveStorageRoot()))
+            reconcileMedia(mediaDb, await scanMediaFiles(this.deps.getStorageRoot()))
         } catch (error) {
             // 对账失败不影响列表读取：索引里已有的图片照常展示
             logger.error('媒体目录对账失败', error)
@@ -478,7 +465,7 @@ export class MediaLibraryService {
     /** 清掉图片同目录 settings.json 里的这条记录：失败只记日志，不回滚已完成的删除 */
     private async forgetParameters(mediaPath: string): Promise<void> {
         try {
-            await removeMediaParameters(resolveStorageRoot(), mediaPath)
+            await removeMediaParameters(this.deps.getStorageRoot(), mediaPath)
         } catch (error) {
             logger.error(`生图参数清理失败：${mediaPath}`, error)
         }

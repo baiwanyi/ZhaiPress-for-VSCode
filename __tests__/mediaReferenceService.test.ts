@@ -18,7 +18,7 @@ const DIR_PATH = 'press/剑来'
 const PROJECT_DIR = path.join(STORAGE_ROOT, 'press', '剑来')
 const CHAPTERS_DIR = path.join(PROJECT_DIR, 'Chapters')
 const MEDIA_ID = '20261023214848E3G8VP'
-const MEDIA_PATH = `imagegen/202610/${MEDIA_ID}.png`
+const MEDIA_PATH = `images/imagegen/202610/${MEDIA_ID}.png`
 
 let db: Database.Database
 
@@ -64,7 +64,7 @@ describe('正文图片引用解析', () => {
     it('@zhai/ 开头的引用能回查到媒体并落库', async () => {
         putChapter('第1章.md', `正文\n\n![雪夜](@zhai/${MEDIA_PATH})\n`)
 
-        const outcome = await rescanReferences(db, () => null, DIR_PATH)
+        const outcome = await rescanReferences(db, () => null)
 
         const rows = db.prepare('SELECT * FROM media_usage WHERE media_id = ?').all(MEDIA_ID) as {
             ref_type: string
@@ -81,9 +81,9 @@ describe('正文图片引用解析', () => {
 
     it('在线图库引用既不落库也不计 stale', async () => {
         // 同一篇里混入一张 unsplash 的图：它是另一个库的资产，查不到不代表失效
-        putChapter('第2章.md', `正文\n\n![山脊](@zhai/unsplash/202611/Kq2WnB6x9eA.jpg)\n![雪夜](@zhai/${MEDIA_PATH})\n`)
+        putChapter('第2章.md', `正文\n\n![山脊](@images/unsplash/202611/Kq2WnB6x9eA.jpg)\n![雪夜](@zhai/${MEDIA_PATH})\n`)
 
-        const outcome = await rescanReferences(db, () => null, DIR_PATH)
+        const outcome = await rescanReferences(db, () => null)
 
         expect(outcome.usages).toBe(1)
         expect(outcome.stale).toBe(0)
@@ -92,7 +92,7 @@ describe('正文图片引用解析', () => {
     it('相对路径引用保持原有行为', async () => {
         putChapter('第2章.md', `![雪夜](../../../${MEDIA_PATH})\n`)
 
-        const outcome = await rescanReferences(db, () => null, DIR_PATH)
+        const outcome = await rescanReferences(db, () => null)
 
         expect(outcome.usages).toBe(1)
         expect(outcome.stale).toBe(0)
@@ -101,7 +101,7 @@ describe('正文图片引用解析', () => {
     it('越界的 @zhai/ 引用记为 stale 且不落库', async () => {
         putChapter('第3章.md', '![越界](@zhai/../secret.png)\n')
 
-        const outcome = await rescanReferences(db, () => null, DIR_PATH)
+        const outcome = await rescanReferences(db, () => null)
 
         expect(outcome.usages).toBe(0)
         expect(outcome.stale).toBe(1)
@@ -122,7 +122,7 @@ describe('正文图片引用解析', () => {
         })
         registerDirtyTextDocument(path.join(CHAPTERS_DIR, '第4章.md'), ['正文', '', `![雪夜](@zhai/${MEDIA_PATH})`])
 
-        const outcome = await rescanReferences(db, () => null, DIR_PATH)
+        const outcome = await rescanReferences(db, () => null)
 
         const rows = db.prepare('SELECT * FROM media_usage WHERE media_id = ?').all(MEDIA_ID) as { ref_path: string }[]
         expect(outcome.usages).toBe(0)
@@ -141,7 +141,7 @@ describe('正文图片引用解析', () => {
         })
 
         // 指针还指着一张已被移走的图：查不到媒体时应当解绑，而不是静默跳过
-        await rescanReferences(db, () => `imagegen/202610/${'0'.repeat(16)}.png`, DIR_PATH)
+        await rescanReferences(db, () => `images/imagegen/202610/${'0'.repeat(16)}.png`)
 
         const rows = db.prepare("SELECT COUNT(*) AS total FROM media_usage WHERE ref_type = 'press_cover'").get()
         expect(rows).toMatchObject({ total: 0 })
@@ -151,7 +151,7 @@ describe('正文图片引用解析', () => {
         // 不在任何白名单里的文档：作者在作品目录里自建的素材笔记，同样要能算出「被谁引用」
         setFileContent(path.join(PROJECT_DIR, '素材.md'), `![雪夜](@zhai/${MEDIA_PATH})\n`)
 
-        const outcome = await rescanReferences(db, () => null, DIR_PATH)
+        const outcome = await rescanReferences(db, () => null)
 
         expect(outcome.usages).toBe(1)
         expect(db.prepare('SELECT ref_path FROM media_usage WHERE media_id = ?').get(MEDIA_ID)).toMatchObject({
@@ -171,7 +171,7 @@ describe('正文图片引用解析', () => {
             refAnchor: null,
         })
 
-        await rescanReferences(db, () => null, DIR_PATH)
+        await rescanReferences(db, () => null)
 
         const rows = db.prepare("SELECT COUNT(*) AS total FROM media_usage WHERE ref_type = 'external'").get()
         expect(rows).toMatchObject({ total: 0 })

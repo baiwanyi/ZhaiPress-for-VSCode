@@ -8,6 +8,7 @@ import * as path from 'node:path'
 import Database from 'better-sqlite3'
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+    createUri,
     createSelection,
     createTextDocument,
     createTextEditor,
@@ -81,6 +82,7 @@ beforeEach(() => {
     service = new MediaLibraryService({
         openDatabase: (): MediaDatabase => ({ db, filePath: ':memory:', degraded: false, isRecovered: false }),
         coverStore: new PressCoverStore(() => db),
+        getStorageRoot: (): ReturnType<typeof createUri> => createUri(STORAGE_ROOT),
     })
 })
 

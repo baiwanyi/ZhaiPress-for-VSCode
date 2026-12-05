@@ -8,8 +8,8 @@ import type { MediaOwner, MediaOwnerType, MediaUsageItem } from '@shared/types/m
 
 /** 作品路径的最小段数：press/{作品名} */
 const PRESS_SEGMENTS = 2
-/** 公众号图文路径：wechat/{appid}/post/{图文}/…，图文目录落在索引 3 */
-const WECHAT_BATCH_INDEX = 3
+/** 公众号图文路径：wechat/{批次}/{序号}-{标题}.md，批次目录落在索引 1 */
+const WECHAT_BATCH_INDEX = 1
 
 /** 取路径最后一段，用作缺标题时的兜底展示名 */
 function fileName(referencePath: string): string {
