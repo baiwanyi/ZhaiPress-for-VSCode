@@ -7,7 +7,7 @@
  * 按出版时间降序截断到上限并回传总数，界面据此提示「仅显示最新 N 张」。
  */
 import { resolveStorageRoot } from '@modules/common/config'
-import { buildStorageUri } from '@modules/common/storagePath'
+import { toStorageWebviewUri } from '@modules/common/storagePath'
 import type { MediaDatabase } from '@modules/media/db/connection'
 import { countProjectPhotos, listProjectPhotos } from '@modules/media/mediaRepository'
 import { readImageIdFromPath } from '@modules/media/pressCoverStore'
@@ -40,7 +40,7 @@ export class PressCoverService {
         const covers: PressCover[] = listProjectPhotos(db, dirPath, MAX_COVER_CANDIDATES).map((row) => ({
             id: row.id,
             path: row.path,
-            url: toWebviewUri(buildStorageUri(root, row.path.split('/'))),
+            url: toStorageWebviewUri(root, row.path, toWebviewUri),
             createdAt: row.createdAt,
         }))
         return {

@@ -38,6 +38,12 @@ export function sniffImageMime(bytes: Uint8Array): ImageMimeType | null {
     return null
 }
 
+/** 按文件头取落盘扩展名：无法识别返回 null，调用方据此拒绝该文件 */
+export function sniffImageExtension(bytes: Uint8Array): ImageExtension | null {
+    const mime = sniffImageMime(bytes)
+    return mime === null ? null : toImageExtension(mime)
+}
+
 /** MIME 转落盘扩展名：统一小写，不带点 */
 export function toImageExtension(mime: ImageMimeType): ImageExtension {
     if (mime === 'image/jpeg') {

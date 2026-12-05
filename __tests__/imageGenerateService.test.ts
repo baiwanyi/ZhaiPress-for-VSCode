@@ -22,8 +22,8 @@ import { ReferenceImageService } from '../src/modules/imagegen/referenceImageSer
 
 const STORAGE_ROOT = 'd:/vault'
 const DIR_PATH = 'press/剑来'
-/** 媒体根目录：落盘位置从「作品目录/Images」改为全库统一的 imagegen/{YYYYMM} */
-const IMAGE_DIR = path.join(STORAGE_ROOT, 'imagegen')
+/** 媒体根目录：落盘位置统一为 images/imagegen/{YYYYMM} */
+const IMAGE_DIR = path.join(STORAGE_ROOT, 'images', 'imagegen')
 /** 通道替身产出的字节：落盘内容与断言保持一致 */
 const ARTIFACT_BYTES = 'png-bytes'
 
@@ -177,10 +177,10 @@ describe('入参校验', () => {
 })
 
 describe('成功出图', () => {
-    it('落盘到 imagegen/{YYYYMM}，并把出处与出图参数交给索引，配额扣减一次', async () => {
+    it('落盘到 images/imagegen/{YYYYMM}，并把出处与出图参数交给索引，配额扣减一次', async () => {
         const result = await service.generate(payload(), toUri)
 
-        expect(result.image.path).toBe(`imagegen/${result.image.id.slice(0, 6)}/${result.image.id}.png`)
+        expect(result.image.path).toBe(`images/imagegen/${result.image.id.slice(0, 6)}/${result.image.id}.png`)
         expect(result.image.id).toMatch(/^\d{14}[A-Za-z0-9]{6}$/)
         expect(result.image.kind).toBe('photo')
         expect(result.image.characterId).toBeNull()
@@ -195,7 +195,7 @@ describe('成功出图', () => {
             loreId: null,
         })
         // 出图参数不在索引里：与图片同目录的 settings.json 才是唯一来源
-        const settingsPath = path.join(STORAGE_ROOT, 'imagegen', result.image.id.slice(0, 6), 'settings.json')
+        const settingsPath = path.join(STORAGE_ROOT, 'images', 'imagegen', result.image.id.slice(0, 6), 'settings.json')
         const params: unknown = JSON.parse(readFileContent(settingsPath) ?? '{}')
         expect(params).toMatchObject({ [result.image.id]: { prompt: '雪夜庭院', ratio: '3:4', style: 'auto' } })
         expect(readUsedToday(db, IMAGE_QUOTA_KEYS)).toBe(1)

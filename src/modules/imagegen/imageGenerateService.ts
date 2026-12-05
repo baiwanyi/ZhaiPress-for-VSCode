@@ -1,5 +1,5 @@
 /**
- * 按提示词出图服务：接收前端拼装好的提示词与比例，经图像通道路由出图，落到存储根的 imagegen/{YYYYMM}。
+ * 按提示词出图服务：接收前端拼装好的提示词与比例，经图像通道路由出图，落到存储根的 images/imagegen/{YYYYMM}。
  * 复用约定：通道入口复用 ./ai/imageProvider，作品级参数经 ./imageSettingsService，
  * 配额读写经 ../common/db/quotaRepository，路径拼接一律经 ../common/storagePath；
  * 落盘命名与目录由 @modules/media/mediaNaming 统一产出，元数据经注入的媒体写入器入库，本模块不直接读写 media.db；
@@ -22,7 +22,7 @@ import { getZhaiConfig, resolveStorageRoot } from '@modules/common/config'
 import { consumeToday, readUsedToday } from '@modules/common/db/quotaRepository'
 import { logger } from '@modules/common/logger'
 import { readText, readTextList } from '@modules/common/readInput'
-import { buildStorageUri } from '@modules/common/storagePath'
+import { buildStorageUri, toStorageWebviewUri } from '@modules/common/storagePath'
 import { nextMediaTarget, toMediaPath } from '@modules/media/mediaNaming'
 import type { MediaRecord } from '@modules/media/mediaRepository'
 import { writeMediaParameters } from '@modules/media/mediaSettingsStore'
@@ -52,7 +52,9 @@ import {
     MAX_TAG_ID_LENGTH,
     STYLE_HINTS,
 } from './prompt'
-import type { ImageGenerator } from './ai/imageProvider'
+import { notifyProgressSafely } from './utils/progress'
+import { normalizeOwnership, parseLoreKind } from './utils/request'
+import type { ImageGenerateResult as ImageArtifact, ImageGenerator } from './ai/imageProvider'
 import type { ImageSettingsService } from './imageSettingsService'
 import type { PromptRuleService, PromptTagService } from './prompt'
 import type { ReferenceImageService } from './referenceImageService'
@@ -63,8 +65,6 @@ import type Database from 'better-sqlite3'
 const MAX_REFERENCE_IMAGES = 3
 /** 参考图路径长度上限：超长路径无法回查，直接截断后由服务跳过 */
 const MAX_REFERENCE_PATH_LENGTH = 320
-/** 归属标识：人物与资料条目共用同一规范，8 位数字 */
-const NUMERIC_ID_PATTERN = /^\d{8}$/u
 /** 名称快照长度上限：与媒体索引的短字段口径一致 */
 const MAX_SHORT_TEXT = 64
 /** 增强输出的 token 上限：图像描述比对话更短，压低上限避免模型扩写 */
@@ -101,7 +101,7 @@ interface NormalizedImageRequest {
 function normalizeGenerateRequest(payload: unknown): NormalizedImageRequest {
     // 作品上下文可选：非作品文档（笔记、公众号、普通文件）下也能出图，出处记为空
     const dirPath = readOptionalProjectDirPath(payload)
-    const value = payload as {
+    const value = (typeof payload === 'object' && payload !== null ? payload : {}) as {
         prompt?: unknown
         promptTags?: unknown
         contexts?: unknown
@@ -132,43 +132,18 @@ function normalizeGenerateRequest(payload: unknown): NormalizedImageRequest {
     if (kind !== 'portrait' && kind !== 'lore' && kind !== 'photo') {
         throw new Error('图片类别非法')
     }
-    // 角色图与条目图依赖作品出处（角色卡与条目卡按 press_path 回查），无作品上下文时只能出普通图
-    if (dirPath === null && kind !== 'photo') {
-        throw new Error('非作品文档下只能生成普通图片')
-    }
-    const characterId = readText(value.characterId, 32)
-    const loreId = readText(value.loreId, 32)
-    const loreKindValue = value.loreKind
-    const loreKind: PressLoreKind | null =
-        loreKindValue === 'faction' || loreKindValue === 'place' || loreKindValue === 'item' ? loreKindValue : null
-    if (kind === 'portrait') {
-        if (!NUMERIC_ID_PATTERN.test(characterId)) {
-            throw new Error('角色图缺少合法的角色标识')
-        }
-        if (loreId.length > 0 || loreKind !== null) {
-            throw new Error('角色图不应携带条目归属')
-        }
-    } else if (kind === 'lore') {
-        if (!NUMERIC_ID_PATTERN.test(loreId)) {
-            throw new Error('条目图缺少合法的条目标识')
-        }
-        if (loreKind === null) {
-            throw new Error('条目图缺少合法的条目分类')
-        }
-        if (characterId.length > 0) {
-            throw new Error('条目图不应携带角色标识')
-        }
-    } else if (characterId.length > 0 || loreId.length > 0 || loreKind !== null) {
-        throw new Error('普通图片不应携带归属标识')
-    }
+    const ownership = normalizeOwnership(kind, dirPath, {
+        characterId: readText(value.characterId, 32),
+        loreId: readText(value.loreId, 32),
+        loreKind: parseLoreKind(value.loreKind),
+        characterName: readText(value.characterName, MAX_SHORT_TEXT) || null,
+        loreName: readText(value.loreName, MAX_SHORT_TEXT) || null,
+    })
     const ratio = value.ratio
     if (ratio !== '1:1' && ratio !== '3:4' && ratio !== '4:3' && ratio !== '16:9' && ratio !== '9:16') {
         throw new Error('画面比例非法')
     }
     const style = PORTRAIT_STYLES.some((item) => item === value.style) ? (value.style as PortraitStyle) : 'auto'
-    // 名称快照只作展示用途：长度按短字段收窄，缺失时写入 null，不影响出图
-    const characterName = readText(value.characterName, MAX_SHORT_TEXT) || null
-    const loreName = readText(value.loreName, MAX_SHORT_TEXT) || null
     return {
         dirPath,
         prompt,
@@ -177,11 +152,7 @@ function normalizeGenerateRequest(payload: unknown): NormalizedImageRequest {
         ruleIds,
         references,
         kind,
-        characterId: kind === 'portrait' ? characterId : null,
-        characterName: kind === 'portrait' ? characterName : null,
-        loreKind: kind === 'lore' ? loreKind : null,
-        loreId: kind === 'lore' ? loreId : null,
-        loreName: kind === 'lore' ? loreName : null,
+        ...ownership,
         ratio,
         style,
         enhancedFrom: readText(value.enhancedFrom, MAX_PROMPT_LENGTH) || null,
@@ -236,6 +207,88 @@ export class ImageGenerateService {
         this.promptEnhance = new PromptEnhanceService(provider, usageRecorder)
     }
 
+    /** 产物落盘：目录与文件名同批计算，参数随图写入同目录 */
+    private async persistArtifact(
+        root: vscode.Uri,
+        artifact: ImageArtifact,
+        mergedPrompt: string,
+        request: NormalizedImageRequest,
+    ): Promise<{
+        target: Awaited<ReturnType<typeof nextMediaTarget>>
+        mediaPath: string
+        createdAt: string
+        ext: string
+        projectName: string | null
+    }> {
+        // 目录与文件名由同一次计算产出：跨秒或跨月时不会出现「目录 202610、文件名 202611」的错位
+        const target = await nextMediaTarget(root, artifact.extension, new Date(), MEDIA_DIR, this.isMediaIdTaken)
+        await vscode.workspace.fs.createDirectory(target.dirUri)
+        const mediaPath = toMediaPath(target.monthDir, target.id, artifact.extension)
+        await vscode.workspace.fs.writeFile(buildStorageUri(root, mediaPath.split('/')), artifact.bytes)
+        const createdAt = new Date().toISOString()
+        const ext = artifact.extension.replace(/^\./u, '').toLowerCase()
+        await this.writeParameters(root, mediaPath, {
+            prompt: mergedPrompt,
+            ratio: request.ratio,
+            style: request.style,
+            enhancedFrom: request.enhancedFrom,
+        })
+        return {
+            target,
+            mediaPath,
+            createdAt,
+            ext,
+            projectName: request.dirPath === null ? null : (request.dirPath.split('/')[1] ?? request.dirPath),
+        }
+    }
+
+    /** 索引写入与配额扣减：图片已落盘后的事后记账，任一失败都不改变成品的成败 */
+    private settleAccounting(record: MediaRecord, mediaPath: string): void {
+        try {
+            this.recordMedia(record)
+        } catch (error) {
+            // 失败后只能等重扫补录，而补录固定为「通用素材、无出处」，这条日志是唯一的追查线索
+            logger.error(`媒体索引写入失败，图片已落盘但出处丢失：${mediaPath}`, error)
+        }
+        try {
+            consumeToday(this.db(), IMAGE_QUOTA_KEYS)
+        } catch (error) {
+            logger.error(`图片配额扣减失败：${mediaPath}`, error)
+        }
+    }
+
+    /** 媒体索引条目：与回执条目共享同一份出处快照 */
+    private buildMediaRecord(
+        artifact: ImageArtifact,
+        request: NormalizedImageRequest,
+        ctx: {
+            target: Awaited<ReturnType<typeof nextMediaTarget>>
+            mediaPath: string
+            createdAt: string
+            ext: string
+            projectName: string | null
+        },
+    ): MediaRecord {
+        return {
+            id: ctx.target.id,
+            path: ctx.mediaPath,
+            ext: ctx.ext,
+            byteSize: artifact.bytes.byteLength,
+            month: ctx.target.month,
+            createdAt: ctx.createdAt,
+            scope: request.dirPath === null ? 'general' : 'press',
+            origin: 'generate',
+            kind: request.kind,
+            pressPath: request.dirPath,
+            pressName: ctx.projectName,
+            characterId: request.characterId,
+            characterName: request.characterName,
+            loreKind: request.loreKind,
+            loreId: request.loreId,
+            loreName: request.loreName,
+        }
+    }
+
     /**
      * 按提示词生成一张图片并落盘。
      * @param toWebviewUri 把磁盘 Uri 转成 webview 可访问 URL 的转换器
@@ -253,6 +306,8 @@ export class ImageGenerateService {
         const controller = new AbortController()
         this.activeRequest = { controller, dirPath: request.dirPath, stage: null }
         const startedAt = Date.now()
+        // 出图开始即固定计费模型：等待期间用户切换模型不应让用量记到新模型名下
+        const billingModel = getSelectedCodebuddyModel()
         logger.info(
             `出图开始：${request.dirPath ?? '无作品上下文'}（${request.ratio}，${request.kind}，参考图 ${String(request.references.length)} 张）`,
         )
@@ -294,10 +349,11 @@ export class ImageGenerateService {
                 // 进度是旁路：通道回调异常不得影响出图，故只做一次转发；
                 // 同时留在在途快照里，视图重建后前端才能接着显示阶段文案
                 onProgress: (progress: ImageGenerateProgress): void => {
-                    if (this.activeRequest?.controller === controller) {
-                        this.activeRequest.stage = progress.stage
-                    }
-                    onProgress?.(progress)
+                    notifyProgressSafely(onProgress, progress, (next) => {
+                        if (this.activeRequest?.controller === controller) {
+                            this.activeRequest.stage = next.stage
+                        }
+                    })
                 },
             })
             // 产物到手后再确认一次取消：落盘、扣配额、写封面都是不可撤回的副作用，
@@ -309,78 +365,21 @@ export class ImageGenerateService {
             }
             this.usageRecorder.record({
                 module: 'image',
-                model: getSelectedCodebuddyModel(),
+                model: billingModel,
                 usage: artifact.usage ?? null,
                 meta: artifact.meta ?? null,
                 prompt: mergedPrompt,
                 startedAt: artifact.startedAt ?? startedAt,
             })
             const root = resolveStorageRoot()
-            const projectName = request.dirPath === null ? null : (request.dirPath.split('/')[1] ?? request.dirPath)
-            // 目录与文件名由同一次计算产出：跨秒或跨月时不会出现「目录 202610、文件名 202611」的错位
-            const target = await nextMediaTarget(root, artifact.extension, new Date(), MEDIA_DIR, this.isMediaIdTaken)
-            await vscode.workspace.fs.createDirectory(target.dirUri)
-            const mediaPath = toMediaPath(target.monthDir, target.id, artifact.extension)
-            await vscode.workspace.fs.writeFile(buildStorageUri(root, mediaPath.split('/')), artifact.bytes)
-            const createdAt = new Date().toISOString()
-            const ext = artifact.extension.replace(/^\./u, '').toLowerCase()
-            // 生图参数随图片落同目录 settings.json：写失败只记日志，图片本身已生成，不因此回滚
-            await this.writeParameters(root, mediaPath, {
-                prompt: mergedPrompt,
-                ratio: request.ratio,
-                style: request.style,
-                enhancedFrom: request.enhancedFrom,
-            })
-            // 索引写入与配额扣减都是「图片落盘之后的事后记账」：任一失败都不该把成品打回失败态，
-            // 否则磁盘已有图、前端却提示失败，用户重发会多出一张，且这次出处的写入机会永久丢失
-            try {
-                this.recordMedia({
-                    id: target.id,
-                    path: mediaPath,
-                    ext,
-                    byteSize: artifact.bytes.byteLength,
-                    month: target.month,
-                    createdAt,
-                    scope: request.dirPath === null ? 'general' : 'press',
-                    origin: 'generate',
-                    kind: request.kind,
-                    pressPath: request.dirPath,
-                    pressName: projectName,
-                    characterId: request.characterId,
-                    characterName: request.characterName,
-                    loreKind: request.loreKind,
-                    loreId: request.loreId,
-                    loreName: request.loreName,
-                })
-            } catch (error) {
-                // 失败后只能等重扫补录，而补录固定为「通用素材、无出处」，这条日志是唯一的追查线索
-                logger.error(`媒体索引写入失败，图片已落盘但出处丢失：${mediaPath}`, error)
-            }
-            try {
-                consumeToday(this.db(), IMAGE_QUOTA_KEYS)
-            } catch (error) {
-                logger.error(`图片配额扣减失败：${mediaPath}`, error)
-            }
+            const ctx = await this.persistArtifact(root, artifact, mergedPrompt, request)
+            const record = this.buildMediaRecord(artifact, request, ctx)
+            this.settleAccounting(record, ctx.mediaPath)
             logger.info(`出图完成：耗时 ${Date.now() - startedAt}ms，${artifact.bytes.byteLength} 字节`)
             const result: ImageGenerateResult = {
                 image: {
-                    id: target.id,
-                    path: mediaPath,
-                    url: toWebviewUri(buildStorageUri(root, mediaPath.split('/'))),
-                    ext,
-                    byteSize: artifact.bytes.byteLength,
-                    month: target.month,
-                    createdAt,
-                    scope: request.dirPath === null ? 'general' : 'press',
-                    origin: 'generate',
-                    kind: request.kind,
-                    pressPath: request.dirPath,
-                    pressName: projectName,
-                    characterId: request.characterId,
-                    characterName: request.characterName,
-                    loreKind: request.loreKind,
-                    loreId: request.loreId,
-                    loreName: request.loreName,
+                    ...record,
+                    url: toStorageWebviewUri(root, ctx.mediaPath, toWebviewUri),
                     usageCount: 0,
                     missing: false,
                     prompt: mergedPrompt,

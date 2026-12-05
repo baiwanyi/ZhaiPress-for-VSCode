@@ -2,14 +2,14 @@
  * 角色与条目设定图读取：从媒体索引按「出处」查询，供人物卡、条目弹窗与列表封面回读。
  * 复用约定：查询走 @modules/media/mediaRepository，URL 转换由调用方注入；
  * 作品目录归一复用 common/projectPath，路径构造一律经 common/storagePath。
- * 关键约束：图片已全局化（imagegen/{YYYYMM}/），归属靠 press_path + character_id / lore_id 界定，不再解析文件名；
+ * 关键约束：图片已全局化（images/imagegen/{YYYYMM}/），归属靠 press_path + character_id / lore_id 界定，不再解析文件名；
  * 出图、插入、复制与删除统一在媒体页完成，本服务只读不写；
  * 目录缺失、单张读取失败都不抛错——列表封面属于增强信息，不能因此让整页失败。
  */
 import { resolveStorageRoot } from '@modules/common/config'
 import { readProjectSegments } from '@modules/common/projectPath'
 import { readText } from '@modules/common/readInput'
-import { buildStorageUri } from '@modules/common/storagePath'
+import { toStorageWebviewUri } from '@modules/common/storagePath'
 import type { MediaDatabase } from '@modules/media/db/connection'
 import {
     listByCharacter,
@@ -25,6 +25,7 @@ import type {
     PortraitGalleryResult,
     PortraitListResult,
 } from '@shared/types/press'
+import { parseLoreKind } from './utils/request'
 import type * as vscode from 'vscode'
 
 /** 短字段长度上限 */
@@ -37,7 +38,7 @@ function toPortrait(row: StoredMedia, toWebviewUri: (uri: vscode.Uri) => string)
     return {
         id: row.id,
         path: row.path,
-        url: toWebviewUri(buildStorageUri(resolveStorageRoot(), row.path.split('/'))),
+        url: toStorageWebviewUri(resolveStorageRoot(), row.path, toWebviewUri),
         createdAt: row.createdAt,
     }
 }
@@ -97,15 +98,6 @@ function normalizeLoreListRequest(payload: unknown): { dirPath: string; loreId: 
     return { dirPath: readProjectDirPath(payload, 'pressAi/listLoreImages'), loreId }
 }
 
-/**
- * 条目分类：缺省返回 null（老调用方只带标识），非法值同样按缺省处理。
- * 分类只用于缩小范围，标识本身在作品内唯一，缺失不会串图。
- */
-function normalizeLoreKind(payload: unknown): 'faction' | 'place' | 'item' | null {
-    const value = (payload as { loreKind?: unknown } | null)?.loreKind
-    return value === 'faction' || value === 'place' || value === 'item' ? value : null
-}
-
 export class PortraitService {
     public constructor(private readonly openDatabase: () => MediaDatabase) {}
 
@@ -127,7 +119,7 @@ export class PortraitService {
      */
     public listLore(payload: unknown, toWebviewUri: (uri: vscode.Uri) => string): PortraitListResult {
         const { dirPath, loreId } = normalizeLoreListRequest(payload)
-        const loreKind = normalizeLoreKind(payload)
+        const loreKind = parseLoreKind((payload as { loreKind?: unknown } | null)?.loreKind)
         const { db } = this.openDatabase()
         return { portraits: listByLore(db, dirPath, loreKind, loreId).map((row) => toPortrait(row, toWebviewUri)) }
     }
@@ -145,7 +137,7 @@ export class PortraitService {
                 continue
             }
             const list = galleries[row.characterId] ?? []
-            list.push({ id: row.id, url: toWebviewUri(buildStorageUri(resolveStorageRoot(), row.path.split('/'))) })
+            list.push({ id: row.id, url: toStorageWebviewUri(resolveStorageRoot(), row.path, toWebviewUri) })
             galleries[row.characterId] = list
         }
         return { galleries }
@@ -163,7 +155,7 @@ export class PortraitService {
                 continue
             }
             const list = galleries[row.loreId] ?? []
-            list.push({ id: row.id, url: toWebviewUri(buildStorageUri(resolveStorageRoot(), row.path.split('/'))) })
+            list.push({ id: row.id, url: toStorageWebviewUri(resolveStorageRoot(), row.path, toWebviewUri) })
             galleries[row.loreId] = list
         }
         return { galleries }

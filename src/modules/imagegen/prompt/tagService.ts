@@ -30,6 +30,7 @@ import type {
     PromptTagListResult,
     PromptTagObject,
 } from '@shared/types/promptLibrary'
+import { isSafeFileNamePart } from '@shared/utils/filename'
 import { MAX_PROMPT_TAG_LENGTH, MAX_PROMPT_TAGS, MAX_TAG_LABEL } from './limits'
 import { promptImageDirUri } from '../promptImageService'
 
@@ -48,19 +49,8 @@ const PREVIEW_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif'] as const
 /** 哈希兜底文件的取位：sha1 十六进制前 10 位 */
 const HASH_LENGTH = 10
 
-/** 分类名非法字符：它要作文件名，路径分隔符与 Windows 保留字符一律禁止 */
-const INVALID_OBJECT_PATTERN = /[\\/:*?"<>|]/u
-
 /** 标识分隔符：分类、分组、名称自身都不能含它，否则标识拆不出三段 */
 const ID_SEPARATOR = '::'
-
-/** 是否含控制字符：换行、制表等不可见字符写进 md 或文件名会让后续解析不可预期 */
-function hasControlChar(value: string): boolean {
-    return [...value].some((char) => {
-        const code = char.charCodeAt(0)
-        return code < 0x20 || code === 0x7f
-    })
-}
 
 /** 分类文件 Uri：分类名必须已通过 normalizeObject，目录由调用方按词库归属传入 */
 function tagFileUri(dirUri: vscode.Uri, object: string): vscode.Uri {
@@ -79,7 +69,7 @@ function normalizeObject(value: unknown): string {
     if (text.length === 0 || text.length > MAX_TAG_LABEL) {
         throw new Error(`分类名称非法：不能为空且不超过 ${String(MAX_TAG_LABEL)} 个字符`)
     }
-    if (text === '.' || text === '..' || INVALID_OBJECT_PATTERN.test(text) || hasControlChar(text)) {
+    if (!isSafeFileNamePart(text)) {
         throw new Error(`分类名称非法：不能含路径分隔符、保留字符或换行`)
     }
     return text
@@ -91,8 +81,9 @@ function normalizeLabel(value: unknown, label: string): string {
     if (text.length === 0 || text.length > MAX_TAG_LABEL) {
         throw new Error(`${label}非法：不能为空且不超过 ${String(MAX_TAG_LABEL)} 个字符`)
     }
-    if (text.includes(ID_SEPARATOR) || hasControlChar(text)) {
-        throw new Error(`${label}非法：不能含 ${ID_SEPARATOR} 或换行`)
+    // 分组名与词条名参与预览图路径拼接，与分类名同口径并额外拒绝标识分隔符
+    if (!isSafeFileNamePart(text, [ID_SEPARATOR])) {
+        throw new Error(`${label}非法：不能含路径分隔符、${ID_SEPARATOR}、保留字符或换行`)
     }
     return text
 }
@@ -140,47 +131,35 @@ function registerImage(index: ImageIndex, relativePath: string, fileName: string
     }
 }
 
-/** 枚举预览图目录：最多下探两层（分类/分组），扁平放置的哈希图同样登记 */
+/** 递归登记一层预览图：目录读失败跳过，最多下探两层（分类/分组），扁平哈希图也在根层登记 */
+async function registerImagesInDir(
+    index: ImageIndex,
+    dirUri: vscode.Uri,
+    prefix: string,
+    depth: number,
+): Promise<void> {
+    let entries: [string, vscode.FileType][]
+    try {
+        entries = await vscode.workspace.fs.readDirectory(dirUri)
+    } catch {
+        return
+    }
+    for (const [name, type] of entries) {
+        const relativePath = prefix.length === 0 ? name : `${prefix}/${name}`
+        if (type === vscode.FileType.File) {
+            registerImage(index, relativePath, name)
+            continue
+        }
+        if (depth < 2) {
+            await registerImagesInDir(index, vscode.Uri.joinPath(dirUri, name), relativePath, depth + 1)
+        }
+    }
+}
+
+/** 枚举预览图目录：递归下探最多两层，与「分类/分组/词条」镜像布局一致 */
 async function collectImageIndex(): Promise<ImageIndex> {
     const index: ImageIndex = { byPath: new Map(), byHash: new Map() }
-    const root = promptImageDirUri()
-    let top: [string, vscode.FileType][]
-    try {
-        top = await vscode.workspace.fs.readDirectory(root)
-    } catch {
-        // 目录尚未创建：没有图是正常情况
-        return index
-    }
-    for (const [name, type] of top) {
-        if (type === vscode.FileType.File) {
-            registerImage(index, name, name)
-            continue
-        }
-        const objectDir = vscode.Uri.joinPath(root, name)
-        let second: [string, vscode.FileType][]
-        try {
-            second = await vscode.workspace.fs.readDirectory(objectDir)
-        } catch {
-            continue
-        }
-        for (const [child, childType] of second) {
-            if (childType === vscode.FileType.File) {
-                registerImage(index, `${name}/${child}`, child)
-                continue
-            }
-            let third: [string, vscode.FileType][]
-            try {
-                third = await vscode.workspace.fs.readDirectory(vscode.Uri.joinPath(objectDir, child))
-            } catch {
-                continue
-            }
-            for (const [file, fileType] of third) {
-                if (fileType === vscode.FileType.File) {
-                    registerImage(index, `${name}/${child}/${file}`, file)
-                }
-            }
-        }
-    }
+    await registerImagesInDir(index, promptImageDirUri(), '', 0)
     return index
 }
 

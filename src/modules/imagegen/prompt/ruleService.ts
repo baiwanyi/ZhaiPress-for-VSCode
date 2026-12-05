@@ -12,21 +12,11 @@ import { logger } from '@modules/common/logger'
 import { promptDirUri } from '@modules/common/promptRoot'
 import { deleteResource, isPathExisting } from '@modules/common/storagePath'
 import type { PromptRule, PromptRuleDetail, PromptRuleListResult } from '@shared/types/promptLibrary'
+import { isSafeFileNamePart } from '@shared/utils/filename'
 import { MAX_RULE_CONTENT, MAX_RULE_NAME, MAX_RULES, MAX_RULE_TOTAL_LENGTH } from './limits'
 
 /** 规则文件扩展名：只认 md，目录里的其它文件不参与列举 */
 const RULE_EXTENSION = '.md'
-
-/** 文件名非法字符：路径分隔符与 Windows 保留字符一律禁止 */
-const INVALID_NAME_PATTERN = /[\\/:*?"<>|]/u
-
-/** 是否含控制字符：换行、制表等不可见字符写进文件名会让后续读取与列举变得不可预期 */
-function hasControlChar(value: string): boolean {
-    return [...value].some((char) => {
-        const code = char.charCodeAt(0)
-        return code < 0x20 || code === 0x7f
-    })
-}
 
 /** 规则目录 Uri：列举、保存与打开目录共用同一口径，避免两处拼路径 */
 function promptRuleDirUri(): vscode.Uri {
@@ -45,7 +35,7 @@ function normalizeRuleName(value: unknown): string | null {
     if (name.length === 0 || name.length > MAX_RULE_NAME) {
         return null
     }
-    if (name === '.' || name === '..' || INVALID_NAME_PATTERN.test(name) || hasControlChar(name)) {
+    if (!isSafeFileNamePart(name)) {
         return null
     }
     return name

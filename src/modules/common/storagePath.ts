@@ -24,6 +24,15 @@ export function buildStorageUri(root: vscode.Uri, segments: string[]): vscode.Ur
     return vscode.Uri.file(path.join(basePath, ...segments))
 }
 
+/** 存储根相对路径 → webview URL：统一路径切分口径，避免各服务各写一份 */
+export function toStorageWebviewUri(
+    root: vscode.Uri,
+    relativePath: string,
+    toWebviewUri: (uri: vscode.Uri) => string,
+): string {
+    return toWebviewUri(buildStorageUri(root, relativePath.split('/')))
+}
+
 /**
  * 切分并校验索引库口径的相对路径：忽略空段，含上跳、当前目录、盘符或反斜杠的输入一律拒绝。
  * 安全约束：path.join 会规范化上跳片段，未校验时 `notes/../..` 之类的输入可越出存储根。

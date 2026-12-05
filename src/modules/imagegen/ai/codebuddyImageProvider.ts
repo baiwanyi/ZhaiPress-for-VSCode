@@ -22,6 +22,7 @@ import { getSelectedCodebuddyModel, resolveCodebuddyModel } from '@modules/ai/pr
 import { buildCodebuddyEnv } from '@modules/ai/providers/codebuddySite'
 import type { CodebuddySite } from '@modules/common/config'
 import { getZhaiConfig } from '@modules/common/config'
+import { sniffImageExtension } from '@modules/common/imageSniff'
 import { logger } from '@modules/common/logger'
 import type { SecretsService } from '@modules/common/secrets'
 import type {
@@ -33,6 +34,7 @@ import type {
 } from './imageProvider'
 import type { ContentBlock, ImageContentBlock, PermissionResult, UserMessage } from '@tencent-ai/agent-sdk'
 import { buildImageInstruction } from '../prompt'
+import { notifyProgressSafely } from '../utils/progress'
 
 /** 单张图片体积上限 */
 const MAX_IMAGE_BYTES = 12 * 1024 * 1024
@@ -117,38 +119,17 @@ function buildPrompt(options: ImageGenerateOptions): string | UserMessage {
     return references.length === 0 ? instruction : promptWithReferences(instruction, references)
 }
 
-/** 按文件头判定图片格式：产物路径可能没有扩展名，不能只看文件名 */
-function sniffImageExtension(bytes: Uint8Array): 'png' | 'jpg' | 'webp' | null {
-    if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
-        return 'png'
-    }
-    if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-        return 'jpg'
-    }
-    if (
-        bytes.length >= 12 &&
-        bytes[0] === 0x52 &&
-        bytes[1] === 0x49 &&
-        bytes[2] === 0x46 &&
-        bytes[3] === 0x46 &&
-        bytes[8] === 0x57 &&
-        bytes[9] === 0x45 &&
-        bytes[10] === 0x42 &&
-        bytes[11] === 0x50
-    ) {
-        return 'webp'
-    }
-    return null
-}
-
 /** 校验并归一图片体积；非图片内容返回 null，交给下一个候选 */
 function toResult(bytes: Uint8Array): ImageGenerateResult | null {
-    const extension = sniffImageExtension(bytes)
+    const detected = sniffImageExtension(bytes)
+    // gif 不在出图产物的契约内，按不可识别处理，继续尝试后续候选
+    const extension = detected === 'gif' ? null : detected
     if (extension === null) {
         return null
     }
+    // 超限候选直接跳过：后面可能还有更小的有效产物，不能因一张超限就中断整次出图
     if (bytes.byteLength > MAX_IMAGE_BYTES) {
-        throw new Error('图片体积超过上限，已放弃保存')
+        return null
     }
     return { bytes, extension }
 }
@@ -298,7 +279,9 @@ export class CodeBuddyImageProvider implements ImageProvider {
         })
         // V2 没有 abortController 选项：外部取消直接转成会话中断
         const forwardAbort = (): void => {
-            void session.interrupt()
+            void session.interrupt().catch(() => {
+                logger.warn('中断 CodeBuddy 会话失败')
+            })
         }
         if (options.signal.aborted) {
             forwardAbort()
@@ -336,7 +319,7 @@ export class CodeBuddyImageProvider implements ImageProvider {
         try {
             await session.connect()
             // 先把「模型准备中」报出去：这一步会等首字，用户此前看不到任何反馈
-            options.onProgress?.({ stage: 'thinking' })
+            notifyProgressSafely(options.onProgress, { stage: 'thinking' })
             await session.send(buildPrompt(options))
             for await (const message of session.stream()) {
                 requestId = message._requestId ?? requestId
@@ -347,7 +330,7 @@ export class CodeBuddyImageProvider implements ImageProvider {
                         message.event.content_block.type === 'tool_use' &&
                         message.event.content_block.name === 'ImageGen'
                     ) {
-                        options.onProgress?.({ stage: 'generating' })
+                        notifyProgressSafely(options.onProgress, { stage: 'generating' })
                     }
                     continue
                 }
@@ -364,7 +347,7 @@ export class CodeBuddyImageProvider implements ImageProvider {
                     }
                     // 工具结果一到手就先取图：即使后续收尾轮触发 Max turns，本次也能正常交付
                     if (IMAGE_DONE_PATTERN.test(collectText(blocks))) {
-                        const artifact = await this.readArtifactWithRetry(blocks)
+                        const artifact = await this.readArtifactWithRetry(blocks, options.signal)
                         if (artifact !== null) {
                             return settle(artifact)
                         }
@@ -394,7 +377,7 @@ export class CodeBuddyImageProvider implements ImageProvider {
             }
         } catch (error) {
             // 工具已出图、仅收尾轮次失败时，优先交出已拿到的产物
-            const artifact = await this.readArtifact(blocks)
+            const artifact = await this.readArtifact(blocks, options.signal)
             if (artifact !== null) {
                 return settle(artifact)
             }
@@ -412,7 +395,7 @@ export class CodeBuddyImageProvider implements ImageProvider {
                 ? new Error(`CodeBuddy 出图失败：${failure.message}`, { cause: failure })
                 : readable
         }
-        const artifact = await this.readArtifact(blocks)
+        const artifact = await this.readArtifact(blocks, options.signal)
         if (artifact === null) {
             logger.warn(`CodeBuddy 出图产物无法解析：${summarizeForLog(blocks)}`)
             const detail = collectText(blocks).replace(DATA_URL_PATTERN, '').replace(/\s+/g, ' ').trim()
@@ -428,9 +411,15 @@ export class CodeBuddyImageProvider implements ImageProvider {
      * 拿到完成标记后的读取：产物可能仍在落盘，首次读不到不应立刻放行后续轮次。
      * 最多读 3 次、间隔 300ms，既覆盖写盘抖动，也避免长时间空等。
      */
-    private async readArtifactWithRetry(blocks: ContentBlock[]): Promise<ImageGenerateResult | null> {
+    private async readArtifactWithRetry(
+        blocks: ContentBlock[],
+        signal: AbortSignal,
+    ): Promise<ImageGenerateResult | null> {
         for (let attempt = 0; attempt < 3; attempt += 1) {
-            const artifact = await this.readArtifact(blocks)
+            if (signal.aborted) {
+                return null
+            }
+            const artifact = await this.readArtifact(blocks, signal)
             if (artifact !== null) {
                 return artifact
             }
@@ -444,15 +433,15 @@ export class CodeBuddyImageProvider implements ImageProvider {
     }
 
     /** 先找 image block，再按候选顺序解析文本产物 */
-    private async readArtifact(blocks: ContentBlock[]): Promise<ImageGenerateResult | null> {
+    private async readArtifact(blocks: ContentBlock[], signal: AbortSignal): Promise<ImageGenerateResult | null> {
         for (const block of collectBlocks(blocks)) {
-            const artifact = block.type === 'image' ? await this.readImageBlock(block) : null
+            const artifact = block.type === 'image' ? await this.readImageBlock(block, signal) : null
             if (artifact !== null) {
                 return artifact
             }
         }
         for (const candidate of collectCandidates(collectText(blocks))) {
-            const artifact = await this.readCandidate(candidate)
+            const artifact = await this.readCandidate(candidate, signal)
             if (artifact !== null) {
                 return artifact
             }
@@ -460,15 +449,17 @@ export class CodeBuddyImageProvider implements ImageProvider {
         return null
     }
 
-    private async readImageBlock(block: ContentBlock): Promise<ImageGenerateResult | null> {
+    private async readImageBlock(block: ContentBlock, signal: AbortSignal): Promise<ImageGenerateResult | null> {
         if (block.type !== 'image') {
             return null
         }
-        return block.source.type === 'base64' ? decodeBase64(block.source.data) : this.readCandidate(block.source.url)
+        return block.source.type === 'base64'
+            ? decodeBase64(block.source.data)
+            : this.readCandidate(block.source.url, signal)
     }
 
     /** 单个候选：内联数据 / 链接 / 本地路径，统一按内容嗅探校验 */
-    private async readCandidate(value: string): Promise<ImageGenerateResult | null> {
+    private async readCandidate(value: string, signal: AbortSignal): Promise<ImageGenerateResult | null> {
         if (value.startsWith('data:image/')) {
             const separator = value.indexOf(',')
             return separator < 0 ? null : decodeBase64(value.slice(separator + 1))
@@ -481,7 +472,7 @@ export class CodeBuddyImageProvider implements ImageProvider {
             }
         }
         if (/^https?:\/\//i.test(value)) {
-            return this.download(value)
+            return this.download(value, signal)
         }
         return this.readFile(value)
     }
@@ -494,10 +485,15 @@ export class CodeBuddyImageProvider implements ImageProvider {
         }
     }
 
-    private async download(url: string): Promise<ImageGenerateResult | null> {
+    private async download(url: string, signal: AbortSignal): Promise<ImageGenerateResult | null> {
         try {
-            const response = await fetch(url)
+            const response = await fetch(url, { signal })
             if (!response.ok) {
+                return null
+            }
+            // 先按 Content-Length 预检，避免异常大响应先整块读入内存再判超限
+            const length = Number(response.headers.get('content-length'))
+            if (Number.isFinite(length) && length > MAX_IMAGE_BYTES) {
                 return null
             }
             return toResult(new Uint8Array(await response.arrayBuffer()))
