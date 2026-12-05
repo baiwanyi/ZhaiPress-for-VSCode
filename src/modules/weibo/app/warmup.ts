@@ -1,5 +1,5 @@
 /**
- * 微博元数据预热：激活后把分组、热搜与表情各取一次并写入 {存储根}/weibo.json。
+ * 微博元数据预热：激活后把分组、热搜与表情各取一次并写入 {存储根}/weibo/.cache/weibo.json。
  * 复用约定：凭证经 WeiboCookieStore 读取，取数复用路由同款的 fetchWeiboGroups / fetchWeiboHotRank /
  * fetchWeiboEmoticons，落盘交给 weiboCache；调用方只管派发，不必等它完成。
  * 关键约束：串行执行——webClient 的 1.2s 节流依赖模块级时间戳，并发调用会同时放行而失去节流；
@@ -19,11 +19,10 @@ import { fetchWeiboEmoticons } from '../api/emoticons'
 import { fetchWeiboGroups } from '../api/feed'
 import { fetchWeiboHotRank } from '../api/hotRank'
 import { fetchWeiboProfile } from '../api/profile'
+import { WARMUP_MIN_INTERVAL_MS } from '../constants'
 import { isCookieUsable } from '../store/credential'
 import { toAccountKey } from '../store/metadataCache'
 
-/** 同一账号的预热间隔：开发时反复 Reload Window 不该每次都打三个接口 */
-const WARMUP_MIN_INTERVAL_MS = 15 * 60 * 1000
 
 /** 预热依赖：凭证读取、缓存写入与头像网关都从外部注入，便于单测替身 */
 export interface WarmWeiboOptions {
@@ -104,7 +103,7 @@ export async function warmWeiboMetadata(options: WarmWeiboOptions): Promise<void
                 const fetchProfile = options.fetchProfile ?? fetchWeiboProfile
                 const profile = await fetchProfile({ cookie, uid: resolved })
                 await options.cache.write('profile', accountKey, profile, now().toISOString())
-                // 头像单独落盘：{存储根}/weibo_avatar.jpg，大图与失效地址都不进 weibo.json
+                // 头像单独落盘：{存储根}/weibo/.cache/weibo_avatar.jpg，大图与失效地址都不进 weibo.json
                 if (options.avatar !== undefined) {
                     await options.avatar.download(profile.avatarUrl)
                 }

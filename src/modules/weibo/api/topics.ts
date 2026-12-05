@@ -7,7 +7,7 @@
  */
 import type { WeiboTopicsResult } from '@shared/types/weibo'
 import type { WeiboJsonQuery, WeiboJsonResponse } from '../transport/httpClient'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN } from '../endpoints'
+import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN } from '../constants'
 import { isRecord } from '../guards'
 import { WeiboWebError, requestWeiboJson } from '../transport/httpClient'
 

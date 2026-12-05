@@ -13,20 +13,7 @@ import {
     WEIBO_TIMELINE_DEFAULT_REFRESH,
     WEIBO_TIMELINE_MAX_COUNT,
 } from '@shared/types/weibo'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER } from '../endpoints'
-
-/** 相邻两次请求的最小间隔：微博对高频访问会返回 418 或空列表，1.2s 与项目内其它外部接口口径一致 */
-const DEFAULT_MIN_INTERVAL_MS = 1200
-
-/** 单次请求超时：网页端首屏通常在 1s 内返回，留足慢网余量 */
-const DEFAULT_TIMEOUT_MS = 15_000
-
-/** 失败重试次数：只对网络错误与 5xx 生效 */
-const MAX_RETRIES = 2
-
-/** 桌面端 UA：与 Chrome 157 的浏览器上下文一致，避免被当作脚本客户端 */
-export const WEIBO_WEB_USER_AGENT =
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/157.0.0.0 Safari/537.36'
+import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER, WEIBO_WEB_USER_AGENT, WEIBO_MIN_INTERVAL_MS, WEIBO_DEFAULT_TIMEOUT_MS, WEIBO_MAX_RETRIES } from '../constants'
 
 /** 时间线错误：带分类码，路由层原样透传给前端分发提示 */
 export class WeiboWebError extends Error {
@@ -218,11 +205,11 @@ function isRetryable(error: WeiboWebError): boolean {
  * 复用同一套请求头、最小间隔与退避策略；错误分类由本层完成，调用方只处理结构收窄。
  */
 export async function requestWeiboJson(query: WeiboJsonQuery): Promise<WeiboJsonResponse> {
-    const timeoutMs = query.timeoutMs ?? DEFAULT_TIMEOUT_MS
-    const minIntervalMs = query.minIntervalMs ?? DEFAULT_MIN_INTERVAL_MS
+    const timeoutMs = query.timeoutMs ?? WEIBO_DEFAULT_TIMEOUT_MS
+    const minIntervalMs = query.minIntervalMs ?? WEIBO_MIN_INTERVAL_MS
     let lastError: WeiboWebError = new WeiboWebError('upstream', '微博请求未执行')
 
-    for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    for (let attempt = 0; attempt <= WEIBO_MAX_RETRIES; attempt++) {
         await reserveTurn(minIntervalMs)
         try {
             const response = await fetch(query.url, {
@@ -258,7 +245,7 @@ export async function requestWeiboJson(query: WeiboJsonQuery): Promise<WeiboJson
                           isTimeout ? '微博请求超时：请检查网络或代理后重试' : '无法连接微博：请检查网络或代理设置',
                       )
             // 超时不重试：已经等满一个完整超时，再重试只会把失败时间拉长到三倍
-            if (isTimeout || !isRetryable(lastError) || attempt === MAX_RETRIES) {
+            if (isTimeout || !isRetryable(lastError) || attempt === WEIBO_MAX_RETRIES) {
                 throw lastError
             }
             // 指数退避：600ms、1200ms，叠加在最小间隔之上

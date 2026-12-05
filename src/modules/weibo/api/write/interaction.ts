@@ -13,11 +13,8 @@
  */
 import type { WeiboCommentLikeResult, WeiboFollowResult, WeiboLikeResult } from '@shared/types/weibo'
 import { buildStableFingerprint } from './publish'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER } from '../../endpoints'
-import { WEIBO_WEB_USER_AGENT, WeiboWebError } from '../../transport/httpClient'
-
-/** 写操作超时：比读接口更短，失败让用户立刻重试 */
-const REQUEST_TIMEOUT_MS = 15_000
+import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER, WEIBO_WEB_USER_AGENT, INTERACTION_REQUEST_TIMEOUT_MS, WEIBO_FOLLOW_UICODE, WEIBO_FOLLOW_FID, WEIBO_FOLLOW_PAGE } from '../../constants'
+import { WeiboWebError } from '../../transport/httpClient'
 
 /** 点赞请求参数 */
 export interface SetLikeOptions {
@@ -99,7 +96,7 @@ export async function setPostLike(options: SetLikeOptions): Promise<WeiboLikeRes
             method: 'POST',
             headers,
             body: JSON.stringify({ id: options.id }),
-            signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
+            signal: AbortSignal.timeout(options.timeoutMs ?? INTERACTION_REQUEST_TIMEOUT_MS),
         })
     } catch {
         throw new WeiboWebError('network', '点赞请求失败：请检查网络或代理设置')
@@ -182,7 +179,7 @@ export async function setCommentLike(options: SetCommentLikeOptions): Promise<We
             method: 'POST',
             headers,
             body: form,
-            signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
+            signal: AbortSignal.timeout(options.timeoutMs ?? INTERACTION_REQUEST_TIMEOUT_MS),
         })
     } catch {
         throw new WeiboWebError('network', '评论点赞请求失败：请检查网络或代理设置')
@@ -267,7 +264,7 @@ export async function setRepostLike(options: SetRepostLikeOptions): Promise<Weib
             method: 'POST',
             headers,
             body: form,
-            signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
+            signal: AbortSignal.timeout(options.timeoutMs ?? INTERACTION_REQUEST_TIMEOUT_MS),
         })
     } catch {
         throw new WeiboWebError('network', '转发点赞请求失败：请检查网络或代理设置')
@@ -284,15 +281,6 @@ export async function setRepostLike(options: SetRepostLikeOptions): Promise<Weib
     }
     return parseRepostLikePayload(await response.text(), response.status, options.liked)
 }
-
-/**
- * 关注卡片的固定来源参数：这三个值来自网页端热门流的关注按钮。
- * 关键约束：上游还要求 followcardid 与 rid，两者都是每次渲染卡片时生成的动态 id，
- * 本项目的归一化数据没有该上下文，故不提交；friend_uid 是唯一必需的业务参数。
- */
-const WEIBO_FOLLOW_UICODE = '20000405'
-const WEIBO_FOLLOW_FID = '232184'
-const WEIBO_FOLLOW_PAGE = 'hotWeiboTab'
 
 /** 关注 / 取消关注请求参数 */
 export interface SetFollowOptions {
@@ -360,7 +348,7 @@ export async function setAuthorFollow(options: SetFollowOptions): Promise<WeiboF
             method: 'POST',
             headers,
             body: form,
-            signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
+            signal: AbortSignal.timeout(options.timeoutMs ?? INTERACTION_REQUEST_TIMEOUT_MS),
         })
     } catch {
         throw new WeiboWebError('network', `${action}请求失败：请检查网络或代理设置`)

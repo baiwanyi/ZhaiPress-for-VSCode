@@ -905,7 +905,7 @@ export interface WeiboProfile {
 export interface WeiboProfileResult {
     /** 未配置凭证或上游没有账号信息时为 null */
     profile: WeiboProfile | null
-    /** 头像 data URI：由本机 {存储根}/weibo_avatar.jpg 生成，文件缺失时为 null */
+    /** 头像 data URI：由本机 {存储根}/weibo/.cache/weibo_avatar.jpg 生成，文件缺失时为 null */
     avatarDataUrl: string | null
 }
 

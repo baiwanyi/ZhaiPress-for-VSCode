@@ -11,16 +11,10 @@ import type { WeiboUserBlogResult, WeiboTimelinePost } from '@shared/types/weibo
 import { buildUserInfoUrl, normalizeWeiboUserInfo } from './profile'
 import type { WeiboJsonQuery, WeiboJsonResponse } from '../transport/httpClient'
 import type { WeiboUserLookup } from './profile'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN } from '../endpoints'
+import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, USER_BLOG_PAGE_SIZE, USER_BLOG_FEATURE } from '../constants'
 import { isRecord } from '../guards'
 import { normalizeTimelinePost } from '../timeline/query'
 import { WeiboWebError, requestWeiboJson, toIdString } from '../transport/httpClient'
-
-/** 上游每页固定 20 条：总数缺失或无法整除时用它估算是否还有下一页 */
-const USER_BLOG_PAGE_SIZE = 20
-
-/** 主页列表的 feature 参数：与网页端「微博」标签一致 */
-const USER_BLOG_FEATURE = '0'
 
 /** 取数入参：在协议入参之上补齐凭证与可注入的请求实现 */
 export interface FetchUserBlogOptions extends WeiboUserLookup {

@@ -1,18 +1,12 @@
 /**
  * 微博媒体地址归一化：图片、视频与中等尺寸档位的白名单收窄，供取数、代理、缓存与笔记共用。
- * 复用约定：端点常量统一取 weiboEndpoints，调用方不再自拼图床或 CDN 地址；
+ * 复用约定：端点常量统一取 weibo/constants，调用方不再自拼图床或 CDN 地址；
  * 只做地址层面的纯函数变换，不发起请求、不读写缓存，因此可被任意层依赖而不形成倒挂。
  * 关键约束：图片与视频都只接受 https 且主机在白名单内，越界一律返回 null；
  * 视频的 http 直链统一升级为 https；需要登录态的图片下载端点改写为图床直链。
  */
 import { WEIBO_IMAGE_PID_PATTERN } from '@shared/types/weibo'
-import { WEIBO_AJAX_PATHS, WEIBO_IMAGE_ORIGIN } from '../endpoints'
-
-/**
- * 图片主机白名单：新浪图床与表情 CDN 承载绝大多数图片；
- * 微博主站与移动站的图片端点也会直接出现在头像和正文里，一并放行。
- */
-const WEIBO_IMAGE_HOSTS = ['sinaimg.cn', 'sinajs.cn', 'weibo.com', 'weibo.cn'] as const
+import { WEIBO_AJAX_PATHS, WEIBO_IMAGE_ORIGIN, WEIBO_IMAGE_HOSTS, WEIBO_VIDEO_HOSTS, IMAGE_SIZE_DIRS } from '../constants'
 
 /** 主机是否在白名单后缀下：要求精确相等或点分后缀，避免 sub.host.evil.com 绕过 */
 function isWeiboImageHost(hostname: string): boolean {
@@ -59,9 +53,6 @@ export function isWeiboImageUrl(value: unknown): value is string {
     return normalizeWeiboImageUrl(value) !== null
 }
 
-/** 视频主机白名单：整段 mp4 落在 f.video.weibocdn.com，部分旧资源在 video.weibo.com */
-const WEIBO_VIDEO_HOSTS = ['weibocdn.com', 'weibo.com', 'weibo.cn'] as const
-
 /**
  * 归一化视频地址：主机必须落在视频 CDN 白名单内。
  * 关键约束：网页端回包的整段 mp4 是 **http** 直链（实测 `http://f.video.weibocdn.com/...`），
@@ -93,9 +84,6 @@ export function normalizeWeiboVideoUrl(value: unknown): string | null {
     const isAllowed = WEIBO_VIDEO_HOSTS.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))
     return isAllowed ? parsed.toString() : null
 }
-
-/** 图床的尺寸目录：这些目录可换成 bmiddle；thumbnail 已足够小，不参与替换 */
-const IMAGE_SIZE_DIRS = new Set(['large', 'original', 'orj1080', 'orj960', 'mw2000', 'mw1024', 'mw690', 'thumb300'])
 
 /**
  * 取中等尺寸地址：把 `/large/`、`/orj960/`、`/mw2000/` 等尺寸目录换成 `/bmiddle/`（长边 360）。

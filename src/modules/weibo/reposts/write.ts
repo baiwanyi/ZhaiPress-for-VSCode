@@ -9,12 +9,9 @@ import type { WeiboDestroyStatusResult, WeiboRepostCreateResult, WeiboRepostMode
 import { readXsrfToken } from '../api/write/interaction'
 import { buildStableFingerprint } from '../api/write/publish'
 import { createPostComment } from '../comments/write'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER } from '../endpoints'
+import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER, WEIBO_WEB_USER_AGENT, REPOST_MUTATE_TIMEOUT_MS } from '../constants'
 import { isRecord } from '../guards'
-import { WEIBO_WEB_USER_AGENT, WeiboWebError } from '../transport/httpClient'
-
-/** 转发（写操作）超时：与评论写操作同口径，失败要尽快让用户重试 */
-const MUTATE_TIMEOUT_MS = 15_000
+import { WeiboWebError } from '../transport/httpClient'
 
 /** 删除微博参数：转发与自己发的微博都按 status id 删 */
 export interface DestroyStatusOptions {
@@ -118,7 +115,7 @@ export async function createPostRepost(options: CreateRepostOptions): Promise<We
     const mode = options.mode ?? 'repost'
     const fingerprint = buildStableFingerprint(options.cookie)
     const common = { id: options.id, comment: options.comment, pic_id: '' }
-    const timeoutMs = options.timeoutMs ?? MUTATE_TIMEOUT_MS
+    const timeoutMs = options.timeoutMs ?? REPOST_MUTATE_TIMEOUT_MS
 
     if (mode === 'commentWithRepost') {
         // comments/create 带 is_repost=1 会一次生成「评论 + 转发」，回包 data.repostId 即转发 id
@@ -180,7 +177,7 @@ export async function destroyPostStatus(options: DestroyStatusOptions): Promise<
             method: 'POST',
             headers,
             body: form.toString(),
-            signal: AbortSignal.timeout(options.timeoutMs ?? MUTATE_TIMEOUT_MS),
+            signal: AbortSignal.timeout(options.timeoutMs ?? REPOST_MUTATE_TIMEOUT_MS),
         })
     } catch {
         throw new WeiboWebError('network', '删除失败：请检查网络或代理设置')

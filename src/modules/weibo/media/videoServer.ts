@@ -16,33 +16,8 @@ import * as http from 'node:http'
 import { logger } from '@modules/common/logger'
 import { resolveFfmpeg, serveTranscoded } from './videoTranscode'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { WEIBO_WEB_REFERER } from '../endpoints'
+import { WEIBO_WEB_REFERER, WEIBO_WEB_USER_AGENT, VIDEO_ROUTE, TOKEN_PARAM, TOKEN_BYTES, LOOPBACK_HOST, VIDEO_CONNECT_TIMEOUT_MS, VIDEO_MAX_REDIRECTS, NON_MEDIA_TYPES } from '../constants'
 import { normalizeWeiboVideoUrl } from '../timeline/media'
-import { WEIBO_WEB_USER_AGENT } from '../transport/httpClient'
-
-/** 视频中转路径：只有这一个入口，其余路径一律 404 */
-const VIDEO_ROUTE = '/video'
-
-/** 访问令牌的查询参数名：拼在本地播放地址里，Webview 无需额外逻辑 */
-const TOKEN_PARAM = 't'
-
-/** 访问令牌字节数：128 位随机串，本机进程无法猜出 */
-const TOKEN_BYTES = 16
-
-/** 只绑回环地址：中转服务不对外暴露，端口由系统分配 */
-const LOOPBACK_HOST = '127.0.0.1'
-
-/**
- * 上游首字节超时：定时器在拿到响应头后立即清除，信号只覆盖建连与首字节，
- * 长视频的持续传输不受影响（AbortSignal 若作用于整个响应，超过 5 分钟的视频会被掐断）。
- */
-const CONNECT_TIMEOUT_MS = 60_000
-
-/** 允许跟随的重定向跳数：正常只有一跳，超限直接放弃 */
-const MAX_REDIRECTS = 3
-
-/** 明确的非媒体类型：命中即拒绝，避免把上游错误页当作中转内容回吐给播放器 */
-const NON_MEDIA_TYPES = ['text/html', 'application/json'] as const
 
 /** 本地播放地址：seekable 为 false 时播放器应禁用进度拖动 */
 export interface WeiboLocalVideo {
@@ -132,14 +107,14 @@ export async function fetchUpstream(
     range: string | undefined,
 ): Promise<Response | null> {
     let current = target
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+    for (let hop = 0; hop <= VIDEO_MAX_REDIRECTS; hop += 1) {
         const allowed = normalizeWeiboVideoUrl(current)
         if (allowed === null) {
             logger.warn(`微博视频中转放弃跳转：目标不在白名单内（第 ${String(hop)} 跳）`)
             return null
         }
         const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), CONNECT_TIMEOUT_MS)
+        const timer = setTimeout(() => controller.abort(), VIDEO_CONNECT_TIMEOUT_MS)
         try {
             const upstream = await fetch(allowed, {
                 method,

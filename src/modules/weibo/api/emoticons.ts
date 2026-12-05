@@ -8,13 +8,10 @@
  */
 import type { WeiboEmoticonItem, WeiboEmoticonsResult } from '@shared/types/weibo'
 import type { WeiboJsonQuery, WeiboJsonResponse } from '../transport/httpClient'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN } from '../endpoints'
+import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, EMOTICON_LOCALE_KEY } from '../constants'
 import { isRecord, toText } from '../guards'
 import { normalizeWeiboImageUrl } from '../timeline/media'
 import { WeiboWebError, requestWeiboJson } from '../transport/httpClient'
-
-/** 中文表情表的位置：data.emoticon.ZH_CN.<分类>[{ phrase, url }] */
-const EMOTICON_LOCALE_KEY = 'ZH_CN'
 
 /** 归一化单条表情：phrase 与图地址缺一不可，分类由所在分组直接给出 */
 function normalizeEmoticon(value: unknown, category: string): WeiboEmoticonItem | null {

@@ -4,22 +4,8 @@
  * 关键约束：主格式带时区偏移，按偏移折算成 UTC；解析失败返回空串而不是抛错，
  * 单条时间异常不得阻断整页渲染。
  */
+import { MONTH_INDEX } from '../constants'
 
-/** 英文月份 → 0 起月份：微博 created_at 固定输出英文缩写 */
-const MONTH_INDEX: Readonly<Record<string, number>> = {
-    Jan: 0,
-    Feb: 1,
-    Mar: 2,
-    Apr: 3,
-    May: 4,
-    Jun: 5,
-    Jul: 6,
-    Aug: 7,
-    Sep: 8,
-    Oct: 9,
-    Nov: 10,
-    Dec: 11,
-}
 
 /**
  * 解析微博时间：主格式形如 `Wed Nov 19 10:00:00 +0800 2026`，带时区偏移。

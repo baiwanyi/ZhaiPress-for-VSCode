@@ -17,14 +17,6 @@ import type { WeiboImageSaver } from '../app/postActions'
 import type { WeiboMediaProxy } from './imageProxy'
 import { buildMiddleImageUrl } from '../timeline/media'
 
-/**
- * 图片传输方式：
- * - data-url：内联 base64（默认）。不依赖任何路径授权，是唯一验证过的稳定通道；
- * - webview-uri：宿主签发 asWebviewUri，浏览器按需取图（零 IPC 传输、不占双份内存）。
- *   依赖 localResourceRoots 且要求该目录在面板创建时已存在，否则签发地址会被拒（表现为全部图片不显示）。
- * 关键约束：切换后需重开面板；两条通道都只回传本地缓存文件，不暴露远程地址。
- */
-export const IMAGE_TRANSPORT: 'webview-uri' | 'data-url' = 'data-url'
 
 /** 日志用的图片标识：只留主机与路径前段，查询串里可能带签名 */
 function describeImageUrl(url: string): string {

@@ -11,11 +11,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { logger } from '@modules/common/logger'
 import type { ServerResponse } from 'node:http'
-import { WEIBO_WEB_REFERER } from '../endpoints'
-import { WEIBO_WEB_USER_AGENT } from '../transport/httpClient'
-
-/** 同时转码数：每个 ffmpeg 都是独立进程，超出后回退原样转发 */
-const MAX_TRANSCODES = 2
+import { WEIBO_WEB_REFERER, WEIBO_WEB_USER_AGENT, MAX_TRANSCODES } from '../constants'
 
 /** ffmpeg 探测结果：undefined 表示还没探测，null 表示不可用；命中时是绝对路径 */
 let ffmpegCommand: string | null | undefined

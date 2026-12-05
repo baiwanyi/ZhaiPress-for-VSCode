@@ -8,56 +8,10 @@
 import type { WeiboTimelineLinkKind, WeiboTimelineSegment } from '@shared/types/weibo'
 import { splitPlainTextLinks } from '@shared/utils/weiboText'
 import { normalizeWeiboImageUrl } from './media'
-import { WEIBO_WEB_ORIGIN } from '../endpoints'
-
-/** 正文 HTML 上限：超过后不再做标签解析，直接退化成纯文本（普通微博正文远小于此值） */
-const MAX_POST_HTML_LENGTH = 12_000
-
-/** 长文痕迹只可能在正文末尾：正则只看尾部这么多字符，顺带消除嵌套量词的回溯面 */
-export const LONG_TEXT_TAIL_LENGTH = 200
+import { WEIBO_WEB_ORIGIN, LONG_TEXT_TAIL_LENGTH, MAX_POST_HTML_LENGTH, EXPAND_LINK_PATTERN, TRAILING_EXPAND_PATTERN, TRAILING_ELLIPSIS_PATTERN, WEIBO_LINK_HOSTS, CONTENT_TAG_PATTERN, ANCHOR_OPEN_FOLLOW_CHARS, ANCHOR_PARTS_PATTERN, ANCHOR_OPEN_PATTERN, USERCARD_ID_PATTERN, ANCHOR_MENTION_PATTERN } from '../constants'
 
 /** 属性正则缓存：属性名由调用方给常量，同一条微博里要读 2-3 次，重复编译纯属浪费 */
 const ATTRIBUTE_PATTERN_CACHE = new Map<string, RegExp>()
-
-/**
- * 长文摘要末尾的展开提示：可能是 `<a>展开</a>`、`<a>...展开</a>`、`<a>展开全文</a>`。
- * 卡片上另有展开按钮，正文里不需要再留一份，先在 HTML 层剥掉带链接的那一种。
- */
-const EXPAND_LINK_PATTERN = /<a\b[^>]*>\s*(?:\.{2,}|…+|。{2,})?\s*展开(?:全文)?\s*<\/a>/giu
-
-/** 摘要末尾的纯文本展开提示：省略号 + 「展开」/「展开全文」，允许尾巴再跟标点 */
-const TRAILING_EXPAND_PATTERN = /(?:\s*(?:\.{2,}|…+|。{2,})\s*)+展开(?:全文)?[.。…]*\s*$/u
-
-/** 摘要末尾的截断省略号：链接被剥掉后会单独剩下 `……`，需要一并清掉 */
-const TRAILING_ELLIPSIS_PATTERN = /(?:\s*(?:\.{2,}|…+|。{2,}))+\s*$/u
-
-/** 长文痕迹：正文末尾的「展开 / 展开全文」，可能裹在标签里（`<a>展开全文</a>`、`<span class="expand">展开</span>`） */
-export const LONG_TEXT_MARKER_PATTERN = /(?:展开全文|展开)(?:<[^>]*>)*\s*$/u
-
-/**
- * 正文链接的主机白名单：微博主站与其子域承载 @账号、话题、超话页，
- * t.cn 是新浪自家短链服务（正文里的外链一律先经它跳转）。
- * 关键约束：不在名单内的地址不生成链接段，降级为纯文本——Webview 只负责展示，不承担导航。
- */
-const WEIBO_LINK_HOSTS = ['weibo.com', 'weibo.cn', 't.cn'] as const
-
-/** 正文里的锚点与表情图：一次扫描保留两者在上游 HTML 里的原始先后 */
-const CONTENT_TAG_PATTERN = /<a\b[^>]*>[\s\S]*?<\/a>|<img\b[^>]*>/giu
-
-/** `<a` 之后的合法字符：空白、`>` 才算开标签，排除 `<article>`、`<aside>` 等 */
-const ANCHOR_OPEN_FOLLOW_CHARS = new Set([0x20, 0x09, 0x0a, 0x0d, 0x3e])
-
-/** 锚点内部拆出外层标签与内层内容：非贪婪匹配到最近的闭标签 */
-const ANCHOR_PARTS_PATTERN = /^<a\b[^>]*>([\s\S]*?)<\/a>$/iu
-
-/** 是否为锚点开标签 */
-const ANCHOR_OPEN_PATTERN = /^<a\b/iu
-
-/** usercard 属性里的账号 id：形如 `id=1234567890`，可与其它键值以 ; 分隔 */
-const USERCARD_ID_PATTERN = /(?:^|[;\s])id=(\d{1,25})(?:$|[;\s])/u
-
-/** 锚点内部文本的 @账号形态：昵称整体在锚点内，允许含空格与符号 */
-const ANCHOR_MENTION_PATTERN = /^@(\S.{0,38})$/u
 
 /** 解码微博正文里的实体：先剥标签再解码，避免解码出的尖括号被二次当作标签 */
 function decodeEntities(text: string): string {

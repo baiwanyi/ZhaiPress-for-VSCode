@@ -17,38 +17,16 @@ import type {
 } from '@shared/types/weibo'
 import { WEIBO_FEED_DEFAULT_COUNT, isWeiboTimelineId } from '@shared/types/weibo'
 import type { TimelinePage, TimelinePageQuery, WeiboJsonQuery, WeiboJsonResponse } from '../transport/httpClient'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN } from '../endpoints'
+import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, FEED_PATHS, HOT_EXTPARAM, FEED_REFRESH, HOT_FALLBACK_GID, DEFAULT_TIMELINE_GROUP_TITLE, HOT_CHANNEL_SECTION_TITLES } from '../constants'
 import { isRecord } from '../guards'
 import { toAccountKey } from '../store/metadataCache'
 import { fetchFriendTimeline } from '../timeline/query'
 import { WeiboWebError, clampTimelineCount, requestWeiboJson, toIdString } from '../transport/httpClient'
 
-/** 各信息流端点：只做来源到地址总表的映射，新增来源补一行即可 */
-const FEED_PATHS: Readonly<Record<WeiboFeedSource, string>> = {
-    timeline: WEIBO_AJAX_PATHS.timeline,
-    hot: WEIBO_AJAX_PATHS.hot,
-    group: WEIBO_AJAX_PATHS.group,
-}
-
-/** 热门频道的来源标记：上游据此区分发现页的新鲜流 */
-const HOT_EXTPARAM = 'discover|new_feed'
-
-/** 时间线的刷新标志位：与网页端首屏一致 */
-const FEED_REFRESH = 4
-
-/** 频道表完全不可用时的兜底 gid：推荐频道，gid 与 containerid 同值 */
-const HOT_FALLBACK_GID = '102803'
-
 /** 热门频道兜底：gid 与 containerid 同值，推荐频道就是这种形态 */
 function toHotChannelFallback(gid: string): WeiboHotChannel {
     return { gid, title: '', containerId: gid }
 }
-
-/** 默认分组中承载「最新微博」的条目名：时间线的 list_id 取自它 */
-const DEFAULT_TIMELINE_GROUP_TITLE = '最新微博'
-
-/** 热门频道所在分区：「我的频道」是账号已勾选的，「频道推荐」是上游补充的，按此顺序合并 */
-const HOT_CHANNEL_SECTION_TITLES = ['我的频道', '频道推荐'] as const
 
 /** 夹取单页条数：非法值回落到信息流默认值 */
 function clampFeedCount(value: number | undefined): number {

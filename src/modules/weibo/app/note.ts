@@ -10,19 +10,7 @@
  */
 import type { WeiboPagePostPayload } from '@shared/types/weibo'
 import { toStorageRefPath } from '@shared/utils/zhaiPath'
-import { WEIBO_WEB_ORIGIN } from '../endpoints'
-
-/** 采集方式说明：与 docs/modules/weibo.md 的剪藏模板一致 */
-const COLLECT_MODE = '微博浏览器 · 保存为笔记'
-
-/** 未知作者的回退文案：上游隐藏昵称时仍要保证元信息可读 */
-const UNKNOWN_AUTHOR = '未知作者'
-
-/** 正文为空时的兜底标题片段：纯图片微博没有可作标题的文本 */
-const FALLBACK_HEADING = '微博内容'
-
-/** 正文摘要长度：H1 标题与文件名都取前 18 个字符 */
-const EXCERPT_LENGTH = 18
+import { WEIBO_WEB_ORIGIN, COLLECT_MODE, UNKNOWN_AUTHOR, FALLBACK_HEADING, EXCERPT_LENGTH } from '../constants'
 
 /** 补零：发表时间按两位固定宽度拼接 */
 function pad2(value: number): string {

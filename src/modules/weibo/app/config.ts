@@ -7,10 +7,9 @@
  */
 import * as vscode from 'vscode'
 import type { WeiboMediaProxy } from '../media/imageProxy'
+import { MEDIA_CACHE_DIR_NAME } from '../constants'
 import { createWeiboMediaProxy } from '../media/imageProxy'
 
-/** 图片缓存子目录：与其它模块的缓存共处 globalStorage 根下 */
-export const MEDIA_CACHE_DIR_NAME = 'weibo-media'
 
 /** 读取代理地址：VS Code 的 http.proxy 优先，其次进程环境变量 */
 function readProxyUrl(): URL | null {

@@ -10,28 +10,10 @@
 import type { WeiboHotRankItem, WeiboHotRankResult, WeiboHotRankTab } from '@shared/types/weibo'
 import { WEIBO_DEFAULT_CITY_CODE, toWeiboCityCode } from '@shared/types/weibo'
 import type { WeiboJsonQuery, WeiboJsonResponse } from '../transport/httpClient'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN } from '../endpoints'
+import { WEIBO_WEB_ORIGIN, HOT_RANK_TAB_PATHS, HEX_COLOR_PATTERN, RGB_COLOR_PATTERN, PROMOTED_ICON_DESC_KEYWORDS } from '../constants'
 import { isRecord, toText } from '../guards'
 import { normalizeWeiboImageUrl } from '../timeline/media'
 import { WeiboWebError, requestWeiboJson } from '../transport/httpClient'
-
-/** 各榜单端点：标签差异只体现在地址上，参数按端点固定 */
-const HOT_RANK_TAB_PATHS: Readonly<Record<WeiboHotRankTab, string>> = {
-    band: WEIBO_AJAX_PATHS.hotRank,
-    mine: WEIBO_AJAX_PATHS.mineBand,
-    hotSearch: WEIBO_AJAX_PATHS.hotSearch,
-    entertainment: WEIBO_AJAX_PATHS.entertainment,
-    social: WEIBO_AJAX_PATHS.social,
-    technology: WEIBO_AJAX_PATHS.technology,
-    life: WEIBO_AJAX_PATHS.life,
-    sport: WEIBO_AJAX_PATHS.sport,
-    acg: WEIBO_AJAX_PATHS.acg,
-    city: WEIBO_AJAX_PATHS.city,
-}
-
-/** 颜色字面量：只放行 hex 与 rgb()/rgba()，避免任意字符串被当作样式值 */
-const HEX_COLOR_PATTERN = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/iu
-const RGB_COLOR_PATTERN = /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(?:,\s*(?:0|1|0?\.\d+)\s*)?\)$/iu
 
 /** 空串归一为 null：契约里「无此标记」只用一个值表达 */
 function toOptionalText(value: unknown): string | null {
@@ -122,9 +104,6 @@ function toPositiveInt(value: unknown): number | null {
 function toNonNegativeInt(value: unknown): number | null {
     return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : null
 }
-
-/** 推广标记关键字：上游给投放 / 活动话题打的 icon_desc，命中即不进榜（「商」= 商业投放，「上新」= 品牌活动位） */
-const PROMOTED_ICON_DESC_KEYWORDS: readonly string[] = ['商', '上新']
 
 /** 广告与推广条目不进热搜榜：它们没有稳定名次，混进去会挤掉真实排名 */
 function isPromoted(value: Record<string, unknown>): boolean {

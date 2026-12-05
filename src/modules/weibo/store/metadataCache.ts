@@ -1,5 +1,5 @@
 /**
- * 微博元数据缓存：分组、热搜与表情按「账号指纹 + 版本」落到 {存储根}/weibo.json，跨会话复用。
+ * 微博元数据缓存：分组、热搜与表情按「账号指纹 + 版本」落到 {存储根}/weibo/.cache/weibo.json，跨会话复用。
  * 复用约定：路径走 common/storagePath 的 buildStorageUri，条目校验复用 webTimeline / webHotRank 的归一化函数；
  * 读改写走串行队列，写入先落 .part 再 rename，避免半截 JSON。
  * 关键约束：文件内容按不可信输入逐字段校验，非法条目一律丢弃；只存 Cookie 的不可逆摘要，明文绝不落盘；
@@ -20,30 +20,11 @@ import type {
     WeiboProfile,
 } from '@shared/types/weibo'
 import { createWriteQueue, writeJsonAtomic } from '@shared/utils/jsonCacheFile'
+import type { WeiboCacheKey } from '../constants'
 import { normalizeHotRankColor } from '../api/hotRank'
+import { WEIBO_CACHE_DIR, WEIBO_DIR, WEIBO_CACHE_FILE, CACHE_VERSION, CACHE_TTL_MS } from '../constants'
 import { isRecord, toText } from '../guards'
 import { normalizeWeiboImageUrl } from '../timeline/media'
-
-/** 缓存文件名：与 stock 的 unsplash.json 同处存储根，随文档目录一起备份 */
-export const WEIBO_CACHE_FILE = 'weibo.json'
-
-/** 缓存文件结构版本：结构变更时递增，旧版本按空缓存处理，下次访问自然重建 */
-const CACHE_VERSION = 1
-
-/** 缓存键：四个来源共用一份文件，各自一个顶层字段 */
-export type WeiboCacheKey = 'groups' | 'hotRank' | 'emoticons' | 'profile'
-
-/**
- * 各来源的有效期：分组 / 热搜 / 表情不过期——三者都有主动刷新入口（写后失效、刷新按钮、
- * 表情几乎不变），过期回源只会白白增加请求；账号信息没有手动刷新入口，给 7 天，
- * 避免昵称、认证与头像长期停留在旧值。
- */
-const CACHE_TTL_MS: Readonly<Record<WeiboCacheKey, number>> = {
-    groups: Number.POSITIVE_INFINITY,
-    hotRank: Number.POSITIVE_INFINITY,
-    emoticons: Number.POSITIVE_INFINITY,
-    profile: 7 * 24 * 60 * 60 * 1000,
-}
 
 /** 缓存条目：data 为归一化后的回包，fetchedAt 是该结果的取数时刻（ISO） */
 export interface WeiboCacheEntry<T> {
@@ -321,9 +302,9 @@ function parseCacheFile(raw: unknown): WeiboCacheFile {
     }
 }
 
-/** 缓存文件 Uri：{存储根}/weibo.json */
+/** 缓存文件 Uri：{存储根}/weibo/.cache/weibo.json */
 function resolveCacheUri(root: vscode.Uri): vscode.Uri {
-    return buildStorageUri(root, [WEIBO_CACHE_FILE])
+    return buildStorageUri(root, [WEIBO_DIR, WEIBO_CACHE_DIR, WEIBO_CACHE_FILE])
 }
 
 /** 读取缓存文件：缺失、不可读或内容不合法都返回空缓存，读取路径永不抛错 */

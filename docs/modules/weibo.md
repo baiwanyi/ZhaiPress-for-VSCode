@@ -48,7 +48,7 @@
 
 ### 1.4 文件结构
 
-后端 `src/modules/weibo/` 顶层为 `endpoints.ts`（地址总表）、`guards.ts`（通用类型守卫）、`index.ts`（模块门面，对外只从这里转出能力），其余分入十个目录：
+后端 `src/modules/weibo/` 顶层为 `constants.ts`（地址总表与模块常量）、`guards.ts`（通用类型守卫）、`index.ts`（模块门面，对外只从这里转出能力），其余分入十个目录：
 
 | 目录 | 文件 | 职责 |
 |---|---|---|
@@ -59,7 +59,7 @@
 | `media/` | `avatar.ts`、`imageData.ts`、`imageNetwork.ts`、`imageProxy.ts`、`intake.ts`、`videoServer.ts`、`videoTranscode.ts` | 头像、图片编解码/网络/代理/配图入库、视频回环中转与音轨转码 |
 | `protocol/` | `deps.ts`、`routes.ts`、`support.ts`、`writeGate.ts`、`handlers/account.ts`、`handlers/content.ts`、`handlers/feed.ts`、`handlers/interaction.ts` | 协议分发、依赖装配、共享支撑、写闸门与按域处理器 |
 | `reposts/` | `read.ts`、`write.ts` | 转发列表读取与转发/删除写入 |
-| `store/` | `credential.ts`、`metadataCache.ts` | Cookie 的 SecretStorage 存取、`weibo.json` 元数据缓存 |
+| `store/` | `credential.ts`、`metadataCache.ts` | Cookie 的 SecretStorage 存取、`weibo/.cache/weibo.json` 元数据缓存 |
 | `timeline/` | `media.ts`、`query.ts`、`text.ts`、`time.ts` | 时间线取数与归一化、媒体地址收窄、正文分段、时间解析 |
 | `transport/` | `httpClient.ts` | 网页版 ajax 请求：请求头、节流、错误分类 |
 
@@ -79,8 +79,8 @@
 
 | 内容 | 位置 | 约束 |
 |---|---|---|
-| 元数据缓存 | `{存储根}/weibo.json` | 分组 / 热搜 / 表情 / 账号信息，按账号指纹分片；版本不符整份作废；`.part` + rename 原子写 |
-| 头像 | `{存储根}/weibo_avatar.jpg` | 清除凭证时一并删除，避免换号后露出上一个账号 |
+| 元数据缓存 | `{存储根}/weibo/.cache/weibo.json` | 分组 / 热搜 / 表情 / 账号信息，按账号指纹分片；版本不符整份作废；`.part` + rename 原子写 |
+| 头像 | `{存储根}/weibo/.cache/weibo_avatar.jpg` | 清除凭证时一并删除，避免换号后露出上一个账号 |
 | 图片缓存 | `{globalStorage}/weibo-media/` | 上限 800 个文件，超出按修改时间清理到 600；清除凭证时整目录删除；默认读成 data URI 回传，切 URI 通道时直接按路径加载 |
 | 视频 | 不落盘 | 回环服务流式转发（地址带随机访问令牌），面板销毁即停 |
 
@@ -531,7 +531,7 @@ GET https://weibo.com/ajax/statuses/longtext?id={mblogid}
 | `src/shared/types/weibo.ts` | 时间线、信息流、分组、凭证与协议载荷契约，含参数收窄与单页默认条数 |
 | `src/shared/types/weiboMethods.ts` | 协议方法名表 `WEIBO_METHODS`：前端取数层、宿主 `protocol/routes.ts` 的分发与 `HostMethodName` 共用一份 |
 | `src/modules/weibo/index.ts` | 模块门面，对外只从这里转出能力 |
-| `src/modules/weibo/endpoints.ts` | 地址总表：ajax 端点、图床 / 站内基址与外链主机白名单 |
+| `src/modules/weibo/constants.ts` | 地址总表与模块常量：ajax 端点、图床 / 站内基址、外链主机白名单、超时、白名单与展示文案 |
 | `src/modules/weibo/guards.ts` | 通用类型守卫 |
 | `src/modules/weibo/transport/httpClient.ts` | 网页端 ajax 请求：请求头、节流、错误分类 |
 | `src/modules/weibo/timeline/query.ts` | 时间线分页/增量循环、去重与字段归一化 |
@@ -555,7 +555,7 @@ GET https://weibo.com/ajax/statuses/longtext?id={mblogid}
 | `src/modules/weibo/groups/read.ts` | 关注分组读取 |
 | `src/modules/weibo/groups/write.ts` | 分组新建 / 归组 / 备注 |
 | `src/modules/weibo/store/credential.ts` | Cookie 清洗、SecretStorage 存取、凭证状态 |
-| `src/modules/weibo/store/metadataCache.ts` | `{存储根}/weibo.json` 读写、账号指纹与原子落盘 |
+| `src/modules/weibo/store/metadataCache.ts` | `{存储根}/weibo/.cache/weibo.json` 读写、账号指纹与原子落盘 |
 | `src/modules/weibo/media/imageProxy.ts` | 图片代理：带 Referer 取图、本地缓存、并发去重与容量清理 |
 | `src/modules/weibo/media/imageData.ts` | 图片编解码 |
 | `src/modules/weibo/media/imageNetwork.ts` | 图片网络请求 |
@@ -702,9 +702,9 @@ ACG     GET https://weibo.com/ajax/statuses/acg
 ```
 
 - 页面 `src/weibo/layout/HotSearchView.tsx` 承载顶栏「热搜」一级菜单的 9 个二级项：一个标签一个端点，切换由菜单驱动，页面内不再重复一排标签。
-- 端点差异只落在地址上（`endpoints.ts` 的 `WEIBO_AJAX_PATHS`），标签到地址的映射在 `api/hotRank.ts` 的 `HOT_RANK_TAB_PATHS`；`weibo/hotRank` 的 `tab` 取值受 `isWeiboHotRankTab` 收窄，防止被当作路径片段拼接。
+- 端点差异只落在地址上（`constants.ts` 的 `WEIBO_AJAX_PATHS`），标签到地址的映射也在 `constants.ts` 的 `HOT_RANK_TAB_PATHS`；`weibo/hotRank` 的 `tab` 取值受 `isWeiboHotRankTab` 收窄，防止被当作路径片段拼接。
 - 同城 citycode 规则：固定前缀 `80086` + 四位行政区划代码（如南宁 `4501` → `800864501`）。城市在面板「设置」弹窗里按城市名选择，落 `zhai.weibo.cityCode`（也可在工作区设置里手填其它城市的四位代码）；未配置或非法值回落南宁。预置城市清单按城市名拼音升序排列，下拉里近似字典序。
-- 只有 `band`（侧栏 `bandUnified`）参与 `weibo.json` 缓存；其余标签与同城的榜单内容各不相同，一律实时回源，避免不同标签串数据。
+- 只有 `band`（侧栏 `bandUnified`）参与 `weibo/.cache/weibo.json` 缓存；其余标签与同城的榜单内容各不相同，一律实时回源，避免不同标签串数据。
 - 专页使用自己的行组件 `HotSearchRow`（本文件内）：宽页不挂 Tooltip、标题单行截断、徽标略大一档，整行点击打开搜索页；不复用侧栏那一份行样式，侧栏仍用 `layout/WeiboHotRankRow.tsx` 且只取前 10 条。
 - 两份行组件共用四类能力，避免同类逻辑各写一份：名次与前三名高亮 `layout/WeiboHotRankPosition`（`sm` / `md`）、徽标 `layout/WeiboHotRankBadge`（`sm` / `md`）、搜索地址与连点保护 `hooks/useWeiboSearchOpen`（地址规则在 `utils/weiboLinks`）、三态占位 `layout/WeiboHotRankFallback`（`sidebar` / `page`）。
 - 热搜页不渲染右侧热搜卡，避免同一份榜单出现两次；该页内容区放宽到 `max-w-3xl`。
@@ -713,7 +713,7 @@ ACG     GET https://weibo.com/ajax/statuses/acg
 ### 2.14 元数据缓存（分组 / 热搜 / 表情）
 
 ```
-{存储根}/weibo.json
+{存储根}/weibo/.cache/weibo.json
 ```
 
 - 三项只在**扩展激活时预热一次**：`app/warmup.ts` 依次取 `allGroups` / `bandUnified` / `statuses/config` 并写入缓存；之后面板打开、切页、顶栏刷新都不再回源。侧栏热搜卡与热搜专页的刷新按钮可强制回源 `weibo/hotRank`（入参 `refresh: true`，只对 `band` 生效；其它标签本就实时回源）。
@@ -722,7 +722,7 @@ ACG     GET https://weibo.com/ajax/statuses/acg
 - 文件结构：`version` / `accountKey` / `warmedAt` + 三个条目（`data` + `fetchedAt`）。`accountKey` 是 Cookie 的 SHA-256 前 16 位，**换号即失效**，Cookie 明文绝不落盘；`weibo/credential/clear` 会连带删除整个文件。
 - 读取按不可信输入处理：版本不符、账号不符、时间不可解析、条目结构非法一律按未命中；榜单 / 表情 / 分组解析时重新过图床白名单与颜色白名单，非法条目直接丢弃，全部非法视为未命中而不是缓存一个空列表。
 - 写入先落 `.part` 再 `rename`，同一进程内的读改写走串行队列，三个来源并发回源不会互相覆盖；跨窗口最后写入者胜出，缓存可重建所以可接受。
-- 时间线、信息流与图片都不进缓存：前者变化快且需要游标语义，后者由图片代理的本地缓存 + `data:` 回传承担；混进来还会把带签名的直链写进 `weibo.json`，很快失效且体积不可控。
+- 时间线、信息流与图片都不进缓存：前者变化快且需要游标语义，后者由图片代理的本地缓存 + `data:` 回传承担；混进来还会把带签名的直链写进 `weibo/.cache/weibo.json`，很快失效且体积不可控。
 - 有效期常量 `CACHE_TTL_MS`：分组 / 热搜 / 表情为无穷（严格「激活一次」，三者都有主动刷新入口：写后失效、刷新按钮、表情几乎不变），账号信息为 **7 天**——昵称、认证与头像没有手动刷新入口，长期不更新会一直显示旧值；热搜若希望长窗口也保持新鲜，可单独给它 30 分钟。
 
 ### 2.15 账号信息与头像（profile/info）
@@ -734,10 +734,10 @@ GET https://weibo.com/ajax/profile/info?uid={uid}&scene=profile
 - `uid` 来自 `weibo/groups` 的 `uid`（分组条目的 uid 即登录账号）；取不到 uid 时预热与手动刷新都直接跳过并报错，不拼空地址。
 - 字段映射：`data.user` → `id`（`id` / `idstr` 字符串化）、`screen_name`、`avatar_hd` → `avatar_large` → `profile_image_url`、`verified`、`description`（剥标签解实体）、`followers_count` / `friends_count` / `statuses_count`；缺 id 或缺昵称整体判为不可用。
 - 头像地址只作「重新下载」的来源：微博头像 URL 带签名参数会过期，展示一律读本地文件，不读远程地址。
-- 用户信息落 `{存储根}/weibo.json` 的 `profile` 字段（与分组 / 热搜 / 表情同一份缓存，同样按 `accountKey` 归属）；头像单独落 `{存储根}/weibo_avatar.jpg`，先写 `.part` 再 rename，读回时按魔数嗅探格式再拼 data URI。
+- 用户信息落 `{存储根}/weibo/.cache/weibo.json` 的 `profile` 字段（与分组 / 热搜 / 表情同一份缓存，同样按 `accountKey` 归属）；头像单独落 `{存储根}/weibo/.cache/weibo_avatar.jpg`，先写 `.part` 再 rename，读回时按魔数嗅探格式再拼 data URI。
 - `weibo/profile` 命中「资料 + 本地头像」时零网络；只有头像文件缺失时才用缓存里的 URL 补一次下载；`refresh: true` 才重新取数。
 - 头像经与卡片图片同一份 `mediaProxy` 下载（代理 → fetch → ipv4 → 直连），落盘后由宿主读成 data URI 回传，Webview 不直连图床。
-- `credential/clear` 同时删除 `weibo.json` 与 `weibo_avatar.jpg`，避免换号后顶栏露出上一个账号的头像。
+- `credential/clear` 同时删除 `weibo/.cache/weibo.json` 与 `weibo/.cache/weibo_avatar.jpg`，避免换号后顶栏露出上一个账号的头像。
 - 顶栏动作区合并为一个账号菜单（`WeiboAccountMenu`）：触发器是 `Avatar` + 昵称，菜单内是账号信息（粉丝 / 微博数）、个人主页、我的赞、设置弹窗、删除 Cookie；账号未取到时个人主页禁用、未配置时「我的赞」与删除项禁用，头像缺失回落为昵称首字；未登录时触发器不渲染头像并改用 `outline` 变体，用描边按钮提示「这里还没登录」。
 
 ### 2.16 我的赞（账号菜单入口）

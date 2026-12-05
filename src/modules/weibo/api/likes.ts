@@ -1,20 +1,17 @@
 /**
  * 我的赞取数：按登录账号 uid 与页码读取点赞过的微博，结果与信息流同形。
  * 复用约定：HTTP、节流与错误分类交给 webClient.requestWeiboJson，单条归一化复用
- * webTimeline.normalizeTimelinePost，端点固定取 weiboEndpoints.likelist。
+ * webTimeline.normalizeTimelinePost，端点固定取 weibo/constants 的 WEIBO_AJAX_PATHS。
  * 关键约束：uid 由路由从分组缓存解析后传入，前端不参与拼装；上游没有 max_id 游标，
  * 是否还有下一页只能按总数与固定页长估算；列表存在 list[].mblog 与 statuses 两种层级，
  * 都要兼容，缺 id 的条目由归一化丢弃且不计入去重数。
  */
 import type { WeiboLikesResult, WeiboTimelinePost } from '@shared/types/weibo'
 import type { WeiboJsonQuery, WeiboJsonResponse } from '../transport/httpClient'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN } from '../endpoints'
+import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, LIKES_PAGE_SIZE } from '../constants'
 import { isRecord } from '../guards'
 import { normalizeTimelinePost } from '../timeline/query'
 import { requestWeiboJson, toIdString } from '../transport/httpClient'
-
-/** 上游每页固定 20 条：总数缺失或无法整除时用它估算是否还有下一页 */
-const LIKES_PAGE_SIZE = 20
 
 /** 取数入参：在协议入参之上补齐凭证与可注入的请求实现 */
 export interface FetchLikesOptions {

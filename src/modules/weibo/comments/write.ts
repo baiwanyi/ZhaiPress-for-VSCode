@@ -9,12 +9,9 @@
 import type { WeiboCommentCreateResult, WeiboCommentDestroyResult } from '@shared/types/weibo'
 import { readXsrfToken } from '../api/write/interaction'
 import { buildStableFingerprint } from '../api/write/publish'
-import { WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER, WEIBO_AJAX_PATHS } from '../endpoints'
+import { WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER, WEIBO_AJAX_PATHS, WEIBO_WEB_USER_AGENT, COMMENT_CREATE_TIMEOUT_MS } from '../constants'
 import { isRecord } from '../guards'
-import { WEIBO_WEB_USER_AGENT, WeiboWebError } from '../transport/httpClient'
-
-/** 评论发布超时：写操作比读接口更短，失败让用户立刻重试 */
-const CREATE_TIMEOUT_MS = 15_000
+import { WeiboWebError } from '../transport/httpClient'
 
 /** 评论发布参数：replyToId 给出时走回复端点 */
 export interface CreateCommentOptions {
@@ -152,7 +149,7 @@ export async function createPostComment(options: CreateCommentOptions): Promise<
         isReply ? WEIBO_AJAX_PATHS.replyComment : WEIBO_AJAX_PATHS.createComment,
         options.cookie,
         form,
-        options.timeoutMs ?? CREATE_TIMEOUT_MS,
+        options.timeoutMs ?? COMMENT_CREATE_TIMEOUT_MS,
     )
     assertCommentAccepted(isReply ? '回复评论' : '评论发布', result)
     if (options.repost === true) {
@@ -173,7 +170,7 @@ export async function destroyPostComment(options: DestroyCommentOptions): Promis
         WEIBO_AJAX_PATHS.destroyComment,
         options.cookie,
         form,
-        options.timeoutMs ?? CREATE_TIMEOUT_MS,
+        options.timeoutMs ?? COMMENT_CREATE_TIMEOUT_MS,
     )
     assertCommentAccepted('删除评论', result)
     return { deleted: true }

@@ -61,7 +61,7 @@ import type { CreateRepostOptions, DestroyStatusOptions } from '../reposts/write
 import type { WeiboCookieStore } from '../store/credential'
 import type { WeiboCache } from '../store/metadataCache'
 import type { FetchTimelineOptions } from '../timeline/query'
-import { WEIBO_ALLOWED_EXTERNAL_HOSTS } from '../endpoints'
+import { WEIBO_ALLOWED_EXTERNAL_HOSTS } from '../constants'
 
 /** 路由依赖：取数、图片代理与打开外链都可替换，生产由面板注入真实实现 */
 export interface WeiboRouteDeps {
@@ -97,7 +97,7 @@ export interface WeiboRouteDeps {
     fetchHotRank?: (options: FetchHotRankOptions) => Promise<WeiboHotRankResult>
     /** 账号信息读取：顶栏账号菜单使用，默认走网页版 profile/info */
     fetchProfile?: (options: FetchProfileOptions) => Promise<WeiboProfile>
-    /** 头像网关：读本地 weibo_avatar.jpg / 下载落盘 / 清除；未注入时账号菜单没有头像 */
+    /** 头像网关：读本地 weibo/.cache/weibo_avatar.jpg / 下载落盘 / 清除；未注入时账号菜单没有头像 */
     avatar?: WeiboAvatarGateway
     /** 图片代理：把远程图片下成本地文件并返回 Webview 可加载的地址 */
     resolveImageUrl?: (imageUrl: string) => Promise<string | null>

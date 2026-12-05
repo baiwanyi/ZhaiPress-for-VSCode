@@ -8,13 +8,9 @@
 import { isWeiboTimelineId } from '@shared/types/weibo'
 import type { WeiboUserGroup, WeiboUserGroupsResult } from '@shared/types/weibo'
 import type { WeiboJsonQuery, WeiboJsonResponse } from '../transport/httpClient'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN } from '../endpoints'
+import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, USER_GROUP_FILTER, USER_GROUP_HAS_RECOM } from '../constants'
 import { isRecord } from '../guards'
 import { requestWeiboJson, toIdString } from '../transport/httpClient'
-
-/** 分组列表的固定查询参数：与网页端一致 */
-const USER_GROUP_FILTER = 'system'
-const USER_GROUP_HAS_RECOM = 'true'
 
 /** 目标用户所在分组的地址：getGroupList 只认 uid */
 export function buildUserGroupOfUrl(uid: string): string {

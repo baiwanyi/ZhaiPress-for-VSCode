@@ -12,15 +12,7 @@ import { buildStorageUri, isPathExisting, toSafeSegments } from '@modules/common
 import { openStorageDocument } from '@modules/editor/openDocument'
 import { toNoteFileName } from '@shared/markdown/format/note'
 import type { CreatedWeiboDoc, ListWeiboDocsResult, WeiboDocItem } from '@shared/types/weiboDoc'
-
-/** 微博文档在存储根下的一级目录名 */
-const WEIBO_DIR = 'weibo'
-
-/** 新建文档的默认标题前缀 */
-const DEFAULT_TITLE = '未命名微博'
-
-/** 连续重名时的最大顺延次数 */
-const MAX_CREATE_ATTEMPTS = 200
+import { WEIBO_DIR, WEIBO_DOC_DEFAULT_TITLE, WEIBO_DOC_MAX_CREATE_ATTEMPTS } from '../constants'
 
 /** 把相对路径收窄为 weibo/ 下的单段 md 文档 Uri */
 function toWeiboDocUri(relativePath: string): vscode.Uri {
@@ -65,8 +57,8 @@ export async function listWeiboDocs(): Promise<ListWeiboDocsResult> {
 export async function createWeiboDoc(): Promise<CreatedWeiboDoc> {
     const root = resolveStorageRoot()
     const directory = buildStorageUri(root, [WEIBO_DIR])
-    for (let index = 1; index <= MAX_CREATE_ATTEMPTS; index += 1) {
-        const title = `${DEFAULT_TITLE} ${String(index)}`
+    for (let index = 1; index <= WEIBO_DOC_MAX_CREATE_ATTEMPTS; index += 1) {
+        const title = `${WEIBO_DOC_DEFAULT_TITLE} ${String(index)}`
         const fileName = toNoteFileName(title)
         const target = buildStorageUri(root, [WEIBO_DIR, fileName])
         if (await isPathExisting(target)) {
@@ -78,7 +70,7 @@ export async function createWeiboDoc(): Promise<CreatedWeiboDoc> {
         logger.info(`已创建微博文档：${WEIBO_DIR}/${fileName}`)
         return { path: `${WEIBO_DIR}/${fileName}`, title }
     }
-    throw new Error(`创建微博文档失败：连续 ${String(MAX_CREATE_ATTEMPTS)} 个序号均已存在`)
+    throw new Error(`创建微博文档失败：连续 ${String(WEIBO_DOC_MAX_CREATE_ATTEMPTS)} 个序号均已存在`)
 }
 
 /** 打开已有微博文档：路径校验通过后交给统一打开入口 */

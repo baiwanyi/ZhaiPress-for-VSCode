@@ -229,7 +229,7 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<Zhai
     // 微博面板：Cookie 存 SecretStorage（与公众号密钥同为系统级加密），图片缓存落 globalStorage
     dashboardProvider.attachWeiboSecrets(context.secrets, context.globalStorageUri)
 
-    // 微博元数据预热：分组 / 账号信息 / 热搜 / 表情在激活后各取一次，落 {存储根}/weibo.json 与 weibo_avatar.jpg。
+    // 微博元数据预热：分组 / 账号信息 / 热搜 / 表情在激活后各取一次，落 {存储根}/weibo/.cache/ 下。
     // 不等待完成——预热自身串行执行，webClient 的 1.2s 节流依赖模块级时间戳，并发派发会让节流失效；
     // 头像走与面板同一份图片代理，预热结束后释放其连接池
     const weiboStorageRoot = resolveStorageRoot()

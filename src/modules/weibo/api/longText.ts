@@ -6,12 +6,9 @@
  * 全文是纯文本（换行原样保留），不再按表情分段——长文接口不返回 HTML。
  */
 import type { WeiboLongTextResult } from '@shared/types/weibo'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER } from '../endpoints'
+import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER, WEIBO_WEB_USER_AGENT, LONG_TEXT_REQUEST_TIMEOUT_MS } from '../constants'
 import { isRecord } from '../guards'
-import { WEIBO_WEB_USER_AGENT, WeiboWebError } from '../transport/httpClient'
-
-/** 请求超时 */
-const REQUEST_TIMEOUT_MS = 15_000
+import { WeiboWebError } from '../transport/httpClient'
 
 /** 长文请求参数 */
 export interface FetchLongTextOptions {
@@ -71,7 +68,7 @@ export async function fetchLongText(options: FetchLongTextOptions): Promise<Weib
                 Accept: 'application/json, text/plain, */*',
                 'X-Requested-With': 'XMLHttpRequest',
             },
-            signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
+            signal: AbortSignal.timeout(options.timeoutMs ?? LONG_TEXT_REQUEST_TIMEOUT_MS),
         })
     } catch {
         throw new WeiboWebError('network', '长文请求失败：请检查网络或代理设置')

@@ -10,7 +10,7 @@
 import { isWeiboTimelineId } from '@shared/types/weibo'
 import type { WeiboProfile, WeiboUserInfo } from '@shared/types/weibo'
 import type { WeiboJsonQuery, WeiboJsonResponse } from '../transport/httpClient'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN } from '../endpoints'
+import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN } from '../constants'
 import { isRecord, toCount, toText } from '../guards'
 import { normalizeWeiboImageUrl } from '../timeline/media'
 import { stripWeiboHtml } from '../timeline/text'

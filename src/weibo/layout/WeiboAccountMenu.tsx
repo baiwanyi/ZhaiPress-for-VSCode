@@ -2,7 +2,7 @@
  * 微博顶栏账号菜单：触发器是账号头像，下拉里收账号信息、个人主页、我的赞、设置与删除 Cookie。
  * 复用约定：菜单壳取 @components/ui/dropdown-menu（Label / Separator / Group），头像取
  * @components/ui/avatar（Image + Fallback），触发器取 @webview/components/Button；
- * 头像 data URI 由宿主从 {存储根}/weibo_avatar.jpg 生成，前端不直连图床。
+ * 头像 data URI 由宿主从 {存储根}/weibo/.cache/weibo_avatar.jpg 生成，前端不直连图床。
  * 关键约束：账号未取到时「个人主页」禁用并给出原因；「我的赞」只依赖登录 Cookie（uid 由宿主解析），
  * 未配置时禁用；头像缺失一律回落昵称首字，不留空白圆；未登录时触发器不渲染头像、改用 outline 变体，
  * 用描边按钮提示「这里还没登录」；

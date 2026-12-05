@@ -5,28 +5,9 @@
  * 关键约束：新增写方法必须同步登记，漏登记会让该方法绕过闸门；
  * 闸门在 finally 释放，异常路径不会把后续请求永久锁死；一次操作完成后允许再次点击。
  */
-import { WEIBO_METHODS } from '@shared/types/weiboMethods'
+import { WEIBO_WRITE_METHODS } from '../constants'
 import { WeiboWebError } from '../transport/httpClient'
 
-/** 写操作方法集合：登记即受互斥保护 */
-const WEIBO_WRITE_METHODS: ReadonlySet<string> = new Set([
-    WEIBO_METHODS.publish,
-    WEIBO_METHODS.commentCreate,
-    WEIBO_METHODS.commentDestroy,
-    WEIBO_METHODS.commentLike,
-    WEIBO_METHODS.repost,
-    WEIBO_METHODS.repostLike,
-    WEIBO_METHODS.destroyStatus,
-    WEIBO_METHODS.like,
-    WEIBO_METHODS.authorFollow,
-    WEIBO_METHODS.userGroupCreate,
-    WEIBO_METHODS.userGroupSave,
-    WEIBO_METHODS.userRemark,
-    WEIBO_METHODS.citySave,
-    WEIBO_METHODS.blockListSave,
-    WEIBO_METHODS.credentialSave,
-    WEIBO_METHODS.credentialClear,
-])
 
 /** 是否为受互斥保护的写方法 */
 export function isWeiboWriteMethod(method: string): boolean {

@@ -32,12 +32,13 @@ import { isRequestMessage } from '@shared/types/messages'
 import { isUploadPath } from '@shared/types/upload'
 import type { WeiboNoteSaveResult, WeiboPagePostPayload } from '@shared/types/weibo'
 import { WEIBO_PANEL_VIEW_TYPE } from '@shared/types/workflow'
-import { MEDIA_CACHE_DIR_NAME, createWeiboMediaResolver } from './config'
+import { createWeiboMediaResolver } from './config'
 import type { WeiboUploadImage } from '../api/write/publish'
 import type { WeiboRoutes } from '../protocol/routes'
 import type { WeiboPostActions } from './postActions'
+import { WEIBO_UPLOAD_METHODS, WEIBO_MEDIA_METHODS, WEIBO_STOCK_METHODS, MAX_ERROR_MESSAGE_LENGTH, MEDIA_CACHE_DIR_NAME, IMAGE_TRANSPORT } from '../constants'
 import { createWeiboAvatarGateway } from '../media/avatar'
-import { IMAGE_TRANSPORT, createWeiboImageSaver, readInlineImage } from '../media/intake'
+import { createWeiboImageSaver, readInlineImage } from '../media/intake'
 import { createWeiboVideoServer } from '../media/videoServer'
 import { WeiboRoutes as WeiboRoutesImpl } from '../protocol/routes'
 import { EMPTY_COOKIE_STORE, createWeiboCookieStore } from '../store/credential'
@@ -45,23 +46,8 @@ import { createWeiboCache } from '../store/metadataCache'
 import { stripWeiboHtml } from '../timeline/text'
 import { WeiboWebError } from '../transport/httpClient'
 
-/**
- * 微博面板允许转交的上传方法：发表框只需要选图、上传字节与列表三类。
- * 关键约束：insert / remove / reveal 属编辑器语境，微博页面用不到；不开比开更安全，
- * 否则一个被注入的 Webview 脚本就能借面板删掉 uploads 下的任意文件。
- */
-const WEIBO_UPLOAD_METHODS: ReadonlySet<string> = new Set(['upload/pick', 'upload/bytes', 'upload/list'])
 
-/**
- * 发表框图片浏览栏转交的只读方法：生图栏列举媒体库，在线图库栏列举已下载图片。
- * 关键约束：只放行这两个列举方法，媒体与图库的删除、插入、下载及密钥管理一律不向微博页面开放，
- * 否则被注入的 Webview 脚本可借面板写权限改动用户的媒体库与图库配置。
- */
-const WEIBO_MEDIA_METHODS: ReadonlySet<string> = new Set(['media/list'])
-const WEIBO_STOCK_METHODS: ReadonlySet<string> = new Set(['stock/downloaded'])
 
-/** 错误文案上限：上游 msg 可能很长，回传前截断避免把整段响应带进提示 */
-const MAX_ERROR_MESSAGE_LENGTH = 200
 
 /**
  * 错误文案清洗：上游 msg 与底层异常都可能夹带 HTML，回传 Webview 前剥成单行纯文本。
@@ -231,7 +217,7 @@ export async function openWeiboPanel(
                 : async (): Promise<void> => {
                       await proxy.clearCache()
                   },
-        // 头像经同一份图片代理取回后另存为 {存储根}/weibo_avatar.jpg
+        // 头像经同一份图片代理取回后另存为 {存储根}/weibo/.cache/weibo_avatar.jpg
         avatar: createWeiboAvatarGateway({
             root: storageRoot,
             resolveImage: async (imageUrl: string): Promise<string | null> => {

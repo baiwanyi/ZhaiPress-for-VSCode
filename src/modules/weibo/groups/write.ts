@@ -8,15 +8,9 @@
 import type { WeiboGroupCreateResult, WeiboGroupSaveResult, WeiboUserRemarkResult } from '@shared/types/weibo'
 import { readGroup } from './read'
 import { buildWriteHeaders } from '../api/write/interaction'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER } from '../endpoints'
+import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER, WEIBO_WEB_USER_AGENT, GROUPS_REQUEST_TIMEOUT_MS, DEFAULT_GROUP_ID } from '../constants'
 import { isRecord } from '../guards'
-import { WEIBO_WEB_USER_AGENT, WeiboWebError } from '../transport/httpClient'
-
-/** 写操作超时：与其它写接口一致，失败让用户立刻重试 */
-const REQUEST_TIMEOUT_MS = 15_000
-
-/** 默认分组 id：未归入任何自定义分组时上游用 0 表示 */
-const DEFAULT_GROUP_ID = '0'
+import { WeiboWebError } from '../transport/httpClient'
 
 /**
  * 拼 list_ids：没有选中任何分组时提交 0（上游据此把用户移出自定义分组）。
@@ -92,7 +86,7 @@ async function postWeiboForm(
             method: 'POST',
             headers,
             body: form.toString(),
-            signal: AbortSignal.timeout(timeoutMs ?? REQUEST_TIMEOUT_MS),
+            signal: AbortSignal.timeout(timeoutMs ?? GROUPS_REQUEST_TIMEOUT_MS),
         })
     } catch {
         throw new WeiboWebError('network', '请求失败：请检查网络或代理设置')

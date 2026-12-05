@@ -6,21 +6,12 @@
  * 任何错误提示与日志都不得拼接 Cookie 内容或片段；保存时间与 Cookie 分键存储，清除时一并删除。
  */
 import type * as vscode from 'vscode'
+import { COOKIE_SECRET_KEY, COOKIE_SAVED_AT_KEY, MAX_COOKIE_LENGTH, VISIBLE_ASCII_PATTERN, REQUIRED_COOKIE_NAME } from '../constants'
 
-/** SecretStorage 中的 Cookie 键：与公众号密钥的 `zhai.wechat.` 前缀区分 */
-const COOKIE_SECRET_KEY = 'zhai.weibo.webCookie'
 
-/** 保存时刻键：仅用于前端展示与排障，不参与鉴权 */
-const COOKIE_SAVED_AT_KEY = 'zhai.weibo.webCookieSavedAt'
 
-/** Cookie 串长度上限：正常登录态远小于此值，超出基本可判定为误粘贴了整段请求头或脚本 */
-const MAX_COOKIE_LENGTH = 8192
 
-/** 可见 ASCII 白名单：Cookie 只允许可打印字符，出现换行/控制字符一律拒绝 */
-const VISIBLE_ASCII_PATTERN = /^[\x20-\x7E]+$/u
 
-/** 登录态关键 Cookie：网页版 ajax 接口靠它识别会话，缺失必然 401 */
-const REQUIRED_COOKIE_NAME = 'SUB'
 
 /** Cookie 存取器：所有动作幂等，删除不存在的键不算失败 */
 export interface WeiboCookieStore {

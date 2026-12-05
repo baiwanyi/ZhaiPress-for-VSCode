@@ -15,7 +15,7 @@ import type {
     WeiboProfile,
 } from '@shared/types/weibo'
 import { isWeiboLongTextRequest } from '@shared/types/weibo'
-import type { WeiboCacheKey } from '../store/metadataCache'
+import type { WeiboCacheKey } from '../constants'
 import type { WeiboRouteDeps } from './deps'
 import { fetchLongText } from '../api/longText'
 import { isCookieUsable } from '../store/credential'

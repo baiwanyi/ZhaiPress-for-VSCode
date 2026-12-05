@@ -11,7 +11,7 @@ import { createUri, readDeletedPaths, readFileContent, resetWorkspaceState, setF
 import { createWeiboCache, toAccountKey } from '../src/modules/weibo/store/metadataCache'
 
 const STORAGE_ROOT = 'd:/vault'
-const CACHE_PATH = path.join(STORAGE_ROOT, 'weibo.json')
+const CACHE_PATH = path.join(STORAGE_ROOT, 'weibo', '.cache', 'weibo.json')
 const COOKIE = 'SUB=abc123; SUBP=def456'
 const ACCOUNT = toAccountKey(COOKIE)
 const OTHER_ACCOUNT = toAccountKey('SUB=other')

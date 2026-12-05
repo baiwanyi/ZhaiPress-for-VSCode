@@ -16,27 +16,8 @@ import { WEIBO_IMAGE_PID_PATTERN } from '@shared/types/weibo'
 import { clearInlineCache } from './imageData'
 import { describeImageUrl, loadImage, resolveImageExtension } from './imageNetwork'
 import type { LoadedImage } from './imageNetwork'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN } from '../endpoints'
+import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, MAX_CONCURRENT_DOWNLOADS, MAX_CACHE_FILES, PRUNE_TARGET_FILES, PRUNE_INTERVAL_WRITES, PRUNE_STAT_BATCH, CACHE_EXTENSIONS, IMAGE_MAX_REDIRECTS } from '../constants'
 import { buildMiddleImageUrl, normalizeWeiboImageUrl } from '../timeline/media'
-
-/** 同时下载数：一页几十张图同时发起会把本地连接表与图床限流一起打满 */
-const MAX_CONCURRENT_DOWNLOADS = 4
-
-/** 缓存文件上限与清理目标：超出后按修改时间删旧，避免缓存无限增长 */
-const MAX_CACHE_FILES = 800
-const PRUNE_TARGET_FILES = 600
-
-/** 触发清理的写入间隔：不必每次写入都扫目录 */
-const PRUNE_INTERVAL_WRITES = 40
-
-/** 清理时每批 stat 的文件数：全目录一次性 stat 会在 Windows 上撞 FD 上限 */
-const PRUNE_STAT_BATCH = 40
-
-/** 命中查找的扩展名顺序：与下载时可能产生的后缀一致 */
-const CACHE_EXTENSIONS = ['jpg', 'png', 'gif', 'webp', 'bmp'] as const
-
-/** 官方原图下载端点允许跟随的最大跳数：正常只有一跳，防上游循环重定向 */
-const MAX_REDIRECTS = 3
 
 /** 登录 Cookie 读取器：部分图床或微博域图片需要会话，403 时带上重试 */
 export type WeiboCookieReader = () => Promise<string | undefined>
@@ -68,7 +49,7 @@ export interface WeiboMediaProxyOptions {
 
 /**
  * 拼官方原图下载地址：`ajax/common/download?pid={pid}` 返回最大尺寸原图。
- * 复用约定：端点取自 weiboEndpoints 的 ajax 总表，按文件约定用 new URL 拼基址，不在此写路径字面量；
+ * 复用约定：端点取自 weibo/constants 的 ajax 总表，按文件约定用 new URL 拼基址，不在此写路径字面量；
  * 关键约束：pid 只接受字母数字，非法值直接返回 null，由调用方回退直链。
  */
 export function buildOriginalDownloadUrl(pid: string): string | null {
@@ -195,7 +176,7 @@ export function createWeiboMediaProxy(options: WeiboMediaProxyOptions): WeiboMed
      */
     async function loadFollowingRedirects(imageUrl: string): Promise<LoadedImage | null> {
         let current = imageUrl
-        for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+        for (let hop = 0; hop <= IMAGE_MAX_REDIRECTS; hop += 1) {
             const loaded = await loadOnce(current)
             if (loaded === null) {
                 return null

@@ -6,39 +6,12 @@
  */
 import * as fs from 'node:fs/promises'
 import * as path from 'node:path'
+import { INLINE_MAX_BYTES, INLINE_CACHE_ENTRIES, INLINE_CACHE_CHARS, MIME_BY_EXTENSION } from '../constants'
 
-/** 允许缓存的内容类型与扩展名：只收静态位图，SVG 等可携带脚本的类型一律拒绝 */
-export const MIME_EXTENSIONS: Readonly<Record<string, string>> = {
-    'image/jpeg': 'jpg',
-    'image/jpg': 'jpg',
-    'image/pjpeg': 'jpg',
-    'image/png': 'png',
-    'image/gif': 'gif',
-    'image/webp': 'webp',
-    'image/bmp': 'bmp',
-    'image/x-ms-bmp': 'bmp',
-}
 
-/**
- * 回传 Webview 的单张上限（原始字节）：base64 会再膨胀约三分之一，
- * 上限压到 1.5MB 后单条字符串约 2MB；更大的图由面板改取 bmiddle 缩略图。
- */
-const INLINE_MAX_BYTES = 1.5 * 1024 * 1024
 
-/** 内联缓存条目上限：同一张图反复挂载时省掉读盘与 base64 编码 */
-const INLINE_CACHE_ENTRIES = 12
 
-/** 内联缓存总字符上限：约等于 12 张上限图的字符串体积，超出按插入序淘汰 */
-const INLINE_CACHE_CHARS = 24 * 1024 * 1024
 
-/** 扩展名 → MIME：缓存文件按魔数或内容类型落盘，这里只做回填 */
-const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
-    jpg: 'image/jpeg',
-    png: 'image/png',
-    gif: 'image/gif',
-    webp: 'image/webp',
-    bmp: 'image/bmp',
-}
 
 /** 内联结果缓存：key 为缓存文件路径，值为 data URI；按插入序淘汰最旧条目 */
 const inlineCache = new Map<string, string>()

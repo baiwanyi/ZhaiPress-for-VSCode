@@ -14,21 +14,12 @@ import type {
     WeiboTimelineSegment,
 } from '@shared/types/weibo'
 import { splitPlainTextLinks } from '@shared/utils/weiboText'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER } from '../endpoints'
+import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER, WEIBO_WEB_USER_AGENT, WEIBO_COMMENTS_DEFAULT_COUNT, MAX_COMMENT_COUNT, COMMENTS_REQUEST_TIMEOUT_MS, MAX_REPLY_PREVIEW } from '../constants'
 import { isRecord, toCount, toText } from '../guards'
 import { normalizeWeiboImageUrl } from '../timeline/media'
 import { parsePostSegments } from '../timeline/text'
 import { parseWeiboCreatedAt } from '../timeline/time'
-import { WEIBO_WEB_USER_AGENT, WeiboWebError } from '../transport/httpClient'
-
-/** 单页默认条数：与网页端一致的 10 条 */
-export const WEIBO_COMMENTS_DEFAULT_COUNT = 10
-
-/** 单页上限：一次拉太多会明显拖慢展开评论的体感 */
-const MAX_COMMENT_COUNT = 30
-
-/** 请求超时 */
-const REQUEST_TIMEOUT_MS = 15_000
+import { WeiboWebError } from '../transport/httpClient'
 
 /** 评论请求参数 */
 export interface FetchCommentsOptions {
@@ -158,9 +149,6 @@ function parseCommentBody(raw: Record<string, unknown>): CommentBody {
         },
     }
 }
-
-/** 子评论预览上限：上游一般只下发 2-3 条，多留无益且会把一级评论撑高 */
-const MAX_REPLY_PREVIEW = 3
 
 /** 评论点赞态：上游用布尔或 1/0 表示，缺失按未赞处理 */
 function readCommentLiked(raw: Record<string, unknown>): boolean {
@@ -310,7 +298,7 @@ export async function fetchPostComments(options: FetchCommentsOptions): Promise<
     const parsed = await loadCommentsPayload(
         buildCommentsUrl(options),
         options.cookie,
-        options.timeoutMs ?? REQUEST_TIMEOUT_MS,
+        options.timeoutMs ?? COMMENTS_REQUEST_TIMEOUT_MS,
         '评论',
     )
     const list = Array.isArray(parsed.data) ? parsed.data : []
@@ -335,7 +323,7 @@ export async function fetchCommentReplies(options: FetchRepliesOptions): Promise
     const parsed = await loadCommentsPayload(
         buildRepliesUrl(options),
         options.cookie,
-        options.timeoutMs ?? REQUEST_TIMEOUT_MS,
+        options.timeoutMs ?? COMMENTS_REQUEST_TIMEOUT_MS,
         '回复',
     )
     const list = Array.isArray(parsed.data) ? parsed.data : []

@@ -19,21 +19,10 @@ import type {
 } from '@shared/types/weibo'
 import { WEIBO_TIMELINE_MAX_PAGES } from '@shared/types/weibo'
 import { buildMiddleImageUrl, buildSinaImageUrl, normalizeWeiboImageUrl, normalizeWeiboVideoUrl } from './media'
-import {
-    LONG_TEXT_MARKER_PATTERN,
-    LONG_TEXT_TAIL_LENGTH,
-    buildTextSegments,
-    parsePostSegments,
-    readPostHtml,
-    removeExpandLink,
-    removeTrailingExpandHint,
-    replaceEmojiWithText,
-    stripTrailingTruncation,
-    stripWeiboHtml,
-} from './text'
+import { buildTextSegments, parsePostSegments, readPostHtml, removeExpandLink, removeTrailingExpandHint, replaceEmojiWithText, stripTrailingTruncation, stripWeiboHtml } from './text'
 import { parseWeiboCreatedAt } from './time'
 import type { TimelinePage, TimelinePageQuery } from '../transport/httpClient'
-import { WEIBO_WEB_ORIGIN } from '../endpoints'
+import { WEIBO_WEB_ORIGIN, LONG_TEXT_TAIL_LENGTH, LONG_TEXT_MARKER_PATTERN, PROGRESSIVE_VIDEO_KEYS } from '../constants'
 import { isRecord, toCount, toText } from '../guards'
 import { requestTimelinePage } from '../transport/httpClient'
 
@@ -98,12 +87,6 @@ function pickMediaCandidate(value: unknown): MediaCandidate | null {
     const middleUrl = readVariantUrl(value.large) ?? readVariantUrl(value.bmiddle) ?? buildMiddleImageUrl(url)
     return { url, middleUrl, size }
 }
-
-/**
- * 渐进式整段 mp4 字段：`<video>` 能直接播放的只有这些，按清晰度优先取第一个可用地址。
- * 关键约束：`playback_list` 里是 DASH 分片（带 init / index range），不能直接播放，一律不取。
- */
-const PROGRESSIVE_VIDEO_KEYS = ['mp4_720p_mp4', 'mp4_hd_url', 'mp4_sd_url', 'stream_url_hd', 'stream_url'] as const
 
 /** 取可直接播放的整段 mp4 地址：没有则返回 null，前端回退「打开原文」 */
 function pickProgressiveUrl(mediaInfo: unknown): string | null {

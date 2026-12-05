@@ -10,33 +10,8 @@ import * as http from 'node:http'
 import * as https from 'node:https'
 import * as tls from 'node:tls'
 import { logger } from '@modules/common/logger'
-import { MIME_EXTENSIONS, sniffImageExtension } from './imageData'
-import { WEIBO_WEB_REFERER } from '../endpoints'
-import { WEIBO_WEB_USER_AGENT } from '../transport/httpClient'
-
-/** 单张上限：超长竖图可能很大，超过该体积改取 bmiddle 缩略图 */
-const MAX_IMAGE_BYTES = 24 * 1024 * 1024
-
-/** 连接超时：undici 默认要 10s 才报错，这里收到 6s，快速暴露不可达并进入下一级 */
-const CONNECT_TIMEOUT_MS = 6000
-
-/** 读取超时：图片比接口响应慢，但仍要防止连接挂死 */
-const DOWNLOAD_TIMEOUT_MS = 20_000
-
-/** 直连失败后的重试间隔：瞬时丢包在移动网络与代理切换时很常见 */
-const DIRECT_RETRY_DELAY_MS = 300
-
-/** 与浏览器抓包一致的请求头：图床与 CDN 会按来源与抓取上下文判断 */
-const BASE_HEADERS: Readonly<Record<string, string>> = {
-    Referer: WEIBO_WEB_REFERER,
-    'User-Agent': WEIBO_WEB_USER_AGENT,
-    Accept: 'image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8',
-    'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
-    'Sec-Fetch-Dest': 'image',
-    'Sec-Fetch-Mode': 'no-cors',
-    'Sec-Fetch-Site': 'cross-site',
-    Priority: 'u=1, i',
-}
+import { sniffImageExtension } from './imageData'
+import { MIME_EXTENSIONS, MAX_IMAGE_BYTES, IMAGE_CONNECT_TIMEOUT_MS, DOWNLOAD_TIMEOUT_MS, DIRECT_RETRY_DELAY_MS, BASE_HEADERS, WEIBO_SESSION_HOSTS } from '../constants'
 
 /** 一次取图结果：状态码、内容类型、重定向目标与响应体统一形态，供三条通道产出 */
 export interface LoadedImage {
@@ -92,9 +67,6 @@ function readHeaderValue(value: string | string[] | undefined): string | null {
     }
     return value ?? null
 }
-
-/** 会话凭证适用域：微博登录态只对主站及其子域有效，跨站发送等于把 Cookie 交给第三方域 */
-const WEIBO_SESSION_HOSTS = ['weibo.com'] as const
 
 /** 目标主机是否属于会话域：精确相等或点分后缀，避免 sub.weibo.com.evil.com 绕过 */
 function isWeiboSessionHost(hostname: string): boolean {
@@ -167,7 +139,7 @@ function loadDirect(
                 method: 'GET',
                 headers,
                 agent,
-                timeout: CONNECT_TIMEOUT_MS,
+                timeout: IMAGE_CONNECT_TIMEOUT_MS,
                 rejectUnauthorized: isStrictSsl,
             },
             (response) => {
@@ -204,7 +176,7 @@ function loadViaProxy(
             method: 'CONNECT',
             path: `${target.hostname}:443`,
             headers: connectHeaders,
-            timeout: CONNECT_TIMEOUT_MS,
+            timeout: IMAGE_CONNECT_TIMEOUT_MS,
         })
         connectRequest.on('connect', (response, socket) => {
             if (response.statusCode !== 200) {

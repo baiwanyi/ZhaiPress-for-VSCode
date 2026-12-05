@@ -6,22 +6,13 @@
  * 纯转发的 text 为空串；计数口径与主贴一致（attitudes_count），原微博赞数单独给出。
  */
 import type { WeiboRepostItem, WeiboRepostsResult, WeiboTimelineSegment } from '@shared/types/weibo'
-import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER } from '../endpoints'
+import { WEIBO_AJAX_PATHS, WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER, WEIBO_WEB_USER_AGENT, WEIBO_REPOSTS_DEFAULT_COUNT, MAX_REPOST_COUNT, REPOSTS_REQUEST_TIMEOUT_MS } from '../constants'
 import { isRecord, toText } from '../guards'
 import { normalizeWeiboImageUrl } from '../timeline/media'
 import { readIsLiked } from '../timeline/query'
 import { parsePostSegments } from '../timeline/text'
 import { parseWeiboCreatedAt } from '../timeline/time'
-import { WEIBO_WEB_USER_AGENT, WeiboWebError } from '../transport/httpClient'
-
-/** 单页默认条数：与网页端一致 */
-export const WEIBO_REPOSTS_DEFAULT_COUNT = 10
-
-/** 单页上限：转发列表一次拉太多没有意义 */
-const MAX_REPOST_COUNT = 50
-
-/** 请求超时 */
-const REQUEST_TIMEOUT_MS = 15_000
+import { WeiboWebError } from '../transport/httpClient'
 
 /** 转发列表请求参数 */
 export interface FetchRepostsOptions {
@@ -152,7 +143,7 @@ export async function fetchPostReposts(options: FetchRepostsOptions): Promise<We
                 Accept: 'application/json, text/plain, */*',
                 'X-Requested-With': 'XMLHttpRequest',
             },
-            signal: AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS),
+            signal: AbortSignal.timeout(options.timeoutMs ?? REPOSTS_REQUEST_TIMEOUT_MS),
         })
     } catch {
         throw new WeiboWebError('network', '转发列表请求失败：请检查网络或代理设置')

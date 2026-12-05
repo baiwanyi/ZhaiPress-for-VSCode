@@ -1,7 +1,7 @@
 /**
  * 微博发布：先把本地图片逐张传图床换 pid，再用 formdata 提交正文与 pid。
  * 复用约定：Cookie / UA / Referer 与时间线同源，XSRF 头口径沿用 webInteraction；
- * 图床与发布端点登记在 weiboEndpoints，地址拼装、表单构造与响应解析都拆成纯函数便于单测。
+ * 图床与发布端点登记在 weibo/constants，地址拼装、表单构造与响应解析都拆成纯函数便于单测。
  * 关键约束：图床走 pic_upload.php——元数据全在 query、body 直接放图片字节、不需要签名参数；
  * 成功判定是拿到 pid（回包 code=A00006，pid 在 data.pics.*.pid）；图片按入参顺序逐张上传，
  * 任一失败即整条放弃（不做部分发布）；写操作一律不重试；错误文案不得包含 Cookie。
@@ -9,27 +9,9 @@
 import { createHash } from 'node:crypto'
 import type { WeiboPublishResult } from '@shared/types/weibo'
 import { readXsrfToken } from './interaction'
-import {
-    WEIBO_AJAX_PATHS,
-    WEIBO_PIC_UPLOAD_ORIGIN,
-    WEIBO_PIC_UPLOAD_PATH,
-    WEIBO_WEB_ORIGIN,
-    WEIBO_WEB_REFERER,
-} from '../../endpoints'
+import { WEIBO_AJAX_PATHS, WEIBO_PIC_UPLOAD_ORIGIN, WEIBO_PIC_UPLOAD_PATH, WEIBO_WEB_ORIGIN, WEIBO_WEB_REFERER, WEIBO_WEB_USER_AGENT, WEIBO_UPLOAD_TIMEOUT_MS, WEIBO_PUBLISH_TIMEOUT_MS, FINGERPRINT_LENGTH, FINGERPRINT_ALPHABET } from '../../constants'
 import { normalizeTimelinePost } from '../../timeline/query'
-import { WEIBO_WEB_USER_AGENT, WeiboWebError } from '../../transport/httpClient'
-
-/** 单张图片上传超时：几十 KB 到几 MB，30s 足够 */
-const UPLOAD_TIMEOUT_MS = 30_000
-
-/** 发布请求超时：正文与 pid 都很小，超时即网络异常 */
-const PUBLISH_TIMEOUT_MS = 30_000
-
-/** 指纹长度：网页端 fp 固定 33 位，首位是分区标记 0 */
-const FINGERPRINT_LENGTH = 33
-
-/** 指纹字符集：与网页端一致的大小写字母 + 数字 */
-const FINGERPRINT_ALPHABET = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
+import { WeiboWebError } from '../../transport/httpClient'
 
 /** 待上传图片：字节与已按魔数判定的 MIME */
 export interface WeiboUploadImage {
@@ -364,7 +346,7 @@ async function uploadPicture(context: UploadContext, image: WeiboUploadImage): P
 /** 发布微博：先传全部图片换 pid，再提交正文与 pid */
 export async function publishWeibo(options: PublishWeiboOptions): Promise<WeiboPublishResult> {
     const fetcher = options.fetcher ?? fetch
-    const timeoutMs = options.timeoutMs ?? UPLOAD_TIMEOUT_MS
+    const timeoutMs = options.timeoutMs ?? WEIBO_UPLOAD_TIMEOUT_MS
     const pics: PublishPic[] = []
     for (const image of options.images) {
         const pid = await uploadPicture({ cookie: options.cookie, fetcher, timeoutMs }, image)
@@ -384,7 +366,7 @@ export async function publishWeibo(options: PublishWeiboOptions): Promise<WeiboP
             method: 'POST',
             headers,
             body: form,
-            signal: AbortSignal.timeout(options.timeoutMs ?? PUBLISH_TIMEOUT_MS),
+            signal: AbortSignal.timeout(options.timeoutMs ?? WEIBO_PUBLISH_TIMEOUT_MS),
         })
     } catch {
         throw new WeiboWebError('network', '发布请求失败：请检查网络或代理设置')
