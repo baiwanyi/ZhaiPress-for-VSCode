@@ -17,11 +17,13 @@ import { randomUUID } from 'node:crypto'
 import * as vscode from 'vscode'
 import { getZhaiConfig, resolvePromptRoot, resolveStorageRoot } from '@modules/common/config'
 import { logger } from '@modules/common/logger'
+import { dispatchByPrefix } from '@modules/common/routeDispatcher'
 import type { SecretsService } from '@modules/common/secrets'
 import { toSafeSegments } from '@modules/common/storagePath'
 import type { ToastService } from '@modules/common/toastService'
 import { WEBVIEW_ALLOWED_COMMANDS } from '@modules/common/webviewCommands'
 import { buildWebviewHtml } from '@modules/common/webviewHtml'
+import { postWebviewMessage } from '@modules/common/webviewPost'
 import type { AnnotationRoutes } from '@modules/editor/annotationRoutes'
 import type { MediaRoutes } from '@modules/media/mediaRoutes'
 import type { NamingRoutes } from '@modules/naming/namingRoutes'
@@ -487,8 +489,22 @@ export class AiChatViewProvider implements vscode.WebviewViewProvider, vscode.Di
                 return this.openCreditsPage(payload)
             }
             default:
-                if (method.startsWith('proofread/')) {
-                    const result = await this.proofread.handle(method, payload, (completed, total) =>
+                return this.invokeRoutedMethod(view, method, payload)
+        }
+    }
+
+    /**
+     * 前缀路由分发：按方法前缀把请求交给注入的路由，回调差异在闭包内封装。
+     * 复用约定：与仪表盘共用 dispatchByPrefix，未就绪的路由直接报错而非静默返回空结果。
+     */
+    private async invokeRoutedMethod(view: vscode.WebviewView, method: string, payload: unknown): Promise<unknown> {
+        const withUri = (uri: vscode.Uri): string => view.webview.asWebviewUri(uri).toString()
+        const matchesPrefix = (prefix: string): ((value: string) => boolean) => (value) => value.startsWith(prefix)
+        return dispatchByPrefix(method, payload, [
+            {
+                matches: matchesPrefix('proofread/'),
+                handle: async (name, data): Promise<unknown> => {
+                    const result = await this.proofread.handle(name, data, (completed, total) =>
                         this.post(view, {
                             type: 'state',
                             channel: 'proofread',
@@ -496,58 +512,53 @@ export class AiChatViewProvider implements vscode.WebviewViewProvider, vscode.Di
                         }),
                     )
                     // 定位命中与打开词库都会切换活跃编辑器：立即同步归属，菜单才能跟随当前文档
-                    if (PROOFREAD_DOCUMENT_METHODS.has(method)) {
+                    if (PROOFREAD_DOCUMENT_METHODS.has(name)) {
                         this.workflowRouter.syncFromEditor()
                     }
                     return result
-                }
-                if (method.startsWith('naming/')) {
-                    return this.naming.handle(method, payload)
-                }
-                // 标注总览：跨文档查询与跳转，与编辑区的 editor/annotation/* 是两套入口、同一份库
-                if (method.startsWith('annotation/')) {
-                    return this.annotation.handle(method, payload)
-                }
-                if (method.startsWith('media/')) {
-                    return this.media.handle(method, payload, (uri) => view.webview.asWebviewUri(uri).toString())
-                }
-                // 在线图库与媒体库同为「往当前文档插图」的入口，共用同一份 URL 转换方式
-                if (method.startsWith('stock/')) {
-                    return this.stock.handle(method, payload, (uri) => view.webview.asWebviewUri(uri).toString())
-                }
-                // 上传独立于媒体库：落 uploads 目录，不写索引，回执同样需要缩略图 URL
-                if (method.startsWith('upload/')) {
-                    return this.upload.handle(method, payload, (uri) => view.webview.asWebviewUri(uri).toString())
-                }
-                // 公众号运营分区与应用内仪表盘共用同一份路由：两个面板各自发起请求，数据源只有一套
-                if (method.startsWith('wechat/')) {
+                },
+            },
+            { matches: matchesPrefix('naming/'), handle: (name, data) => this.naming.handle(name, data) },
+            {
+                matches: matchesPrefix('annotation/'),
+                handle: (name, data) => this.annotation.handle(name, data),
+            },
+            { matches: matchesPrefix('media/'), handle: (name, data) => this.media.handle(name, data, withUri) },
+            { matches: matchesPrefix('stock/'), handle: (name, data) => this.stock.handle(name, data, withUri) },
+            { matches: matchesPrefix('upload/'), handle: (name, data) => this.upload.handle(name, data, withUri) },
+            {
+                matches: matchesPrefix('wechat/'),
+                handle: async (name, data): Promise<unknown> => {
                     // 推送阶段经 state 通道回投给本面板，与仪表盘同一份载荷结构
-                    const result = await this.wechat.handle(method, payload, (progress) => {
+                    const result = await this.wechat.handle(name, data, (progress) => {
                         this.post(view, { type: 'state', channel: 'wechat', payload: progress })
                     })
                     // 打开 / 新建即打开 / 导入即打开正文都会切换活跃编辑器：立即同步路由事实
-                    if (WECHAT_DOCUMENT_METHODS.has(method)) {
+                    if (WECHAT_DOCUMENT_METHODS.has(name)) {
                         this.workflowRouter.syncFromEditor()
                     }
                     return result
-                }
-                if (method.startsWith('pressAi/') || PRESS_WORKSPACE_METHODS.has(method)) {
+                },
+            },
+            {
+                matches: (name) => name.startsWith('pressAi/') || PRESS_WORKSPACE_METHODS.has(name),
+                handle: async (name, data): Promise<unknown> => {
                     const result = await this.press.handle(
-                        method,
-                        payload,
-                        (uri) => view.webview.asWebviewUri(uri).toString(),
+                        name,
+                        data,
+                        withUri,
                         (progress) => this.post(view, { type: 'state', channel: 'press-semantic', payload: progress }),
                         // 出图阶段单独走 imagegen 通道：与语义归纳的载荷结构不同，前端按通道区分
                         (progress) => this.post(view, { type: 'state', channel: 'imagegen', payload: progress }),
                     )
                     // 打开作品文档会把活跃编辑器切到作品内：立即同步归属，菜单才与当前文档一致
-                    if (PRESS_DOCUMENT_METHODS.has(method)) {
+                    if (PRESS_DOCUMENT_METHODS.has(name)) {
                         this.workflowRouter.syncFromEditor()
                     }
                     return result
-                }
-                throw new Error(`未知的协议方法：${method}`)
-        }
+                },
+            },
+        ])
     }
 
     /**
@@ -708,7 +719,7 @@ export class AiChatViewProvider implements vscode.WebviewViewProvider, vscode.Di
     }
 
     private post(view: vscode.WebviewView, message: HostToWebviewMessage): void {
-        void view.webview.postMessage(message)
+        postWebviewMessage(view.webview, message, '工作流消息')
     }
 
     /**

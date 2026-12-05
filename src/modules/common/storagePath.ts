@@ -38,6 +38,21 @@ export function toSafeSegments(relativePath: string, label: string): string[] {
     return segments
 }
 
+/**
+ * 把前端给出的路径解析为存储根内的 Uri：相对路径先经片段校验，绝对路径与相对路径都做越界复核。
+ * 复用约定：相对路径交给 toSafeSegments 与 buildStorageUri，越界判断统一用 path.relative 的父目录判定，
+ * 避免调用方各自实现并出现 `..foo` 这类合法文件名被误拒的口径差异。
+ * 关键约束：越界一律抛错，由调用方决定跳过还是中断；错误文案带入实体名便于定位具体入口。
+ */
+export function resolveSafeStorageUri(root: vscode.Uri, input: string, label: string): vscode.Uri {
+    const uri = path.isAbsolute(input) ? vscode.Uri.file(input) : buildStorageUri(root, toSafeSegments(input, label))
+    const relative = path.relative(root.fsPath, uri.fsPath)
+    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        throw new Error(`${label}必须在文档保存目录内`)
+    }
+    return uri
+}
+
 /** 路径比较用的规范化：去掉前导与尾部斜杠并统一小写（Windows 上盘符大小写不影响路径同一性） */
 function normalizeForCompare(value: string): string {
     return value.replace(/^\/+/, '').replace(/\/+$/, '').toLowerCase()

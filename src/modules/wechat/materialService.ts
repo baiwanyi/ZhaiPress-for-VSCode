@@ -11,6 +11,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readFile, stat } from 'node:fs/promises'
 import * as path from 'node:path'
+import * as vscode from 'vscode'
+import { resolveSafeStorageUri } from '@modules/common/storagePath'
 import type {
     WechatMaterialOpenResult,
     WechatMaterialPreviewResult,
@@ -222,13 +224,9 @@ export class WechatMaterialService {
         if (account === null) {
             throw new Error('公众号账号不存在，可能已被删除')
         }
-        const root = path.resolve(this.deps.resolveRoot())
-        const absolute = path.isAbsolute(target) ? path.normalize(target) : path.join(root, ...target.split('/'))
-        const relative = path.relative(root, absolute)
-        if (relative.startsWith('..') || path.isAbsolute(relative)) {
-            throw new Error('图片必须在文档保存目录内')
-        }
-        const uploaded = await this.uploadFile({ accountId, appId: account.app_id }, absolute)
+        const root = vscode.Uri.file(path.resolve(this.deps.resolveRoot()))
+        const uri = resolveSafeStorageUri(root, target, '图片')
+        const uploaded = await this.uploadFile({ accountId, appId: account.app_id }, uri.fsPath)
         if (!uploaded.ok) {
             throw new Error(uploaded.reason)
         }
@@ -237,7 +235,7 @@ export class WechatMaterialService {
                 id: uploaded.record.id,
                 mediaId: uploaded.record.media_id,
                 url: uploaded.record.url,
-                name: uploaded.record.name ?? path.basename(absolute),
+                name: uploaded.record.name ?? path.basename(uri.fsPath),
                 sizeBytes: uploaded.record.size_bytes,
                 createdAt: uploaded.record.created_at,
             },

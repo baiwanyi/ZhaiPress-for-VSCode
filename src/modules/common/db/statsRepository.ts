@@ -236,6 +236,22 @@ export function mergePinnedFiles(pinned: RecentFileRow[], recent: RecentFileRow[
 }
 
 /**
+ * 把宿主置顶偏好并入查询结果：只保留命中当前结果的置顶路径，再按置顶优先顺序合并。
+ * 复用约定：置顶判断依赖 listFilesByPaths 的 notes/ 口径，排序与截断交给 mergePinnedFiles，
+ * 搜索与笔记本下钻共用此入口，避免两处各自维护同一段筛选逻辑。
+ */
+export function listRowsWithPinnedFirst(
+    db: Database.Database,
+    rows: RecentFileRow[],
+    pinnedPaths: string[],
+    limit: number,
+): RecentFile[] {
+    const rowPaths = new Set(rows.map((row) => row.path))
+    const matched = pinnedPaths.filter((path) => rowPaths.has(path))
+    return mergePinnedFiles(listFilesByPaths(db, matched), rows, limit)
+}
+
+/**
  * 取笔记所属的笔记本 id：notes/ 下的二级目录即一个笔记本，笔记根下的文档归入未分类。
  * 关键约束：只认前两段，更深层级的子目录仍归属其所在的笔记本，不产生新的笔记本；
  * 宿主侧删除与回收站元数据也用它还原归属，保证两侧口径只有一个来源。

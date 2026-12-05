@@ -17,7 +17,13 @@ import * as vscode from 'vscode'
 import { resolveStorageRoot } from '@modules/common/config'
 import { findIndexedFile } from '@modules/common/db/indexRepository'
 import { logger } from '@modules/common/logger'
-import { buildStorageUri, deleteResource, isPathExisting, toSafeSegments } from '@modules/common/storagePath'
+import {
+    buildStorageUri,
+    deleteResource,
+    isPathExisting,
+    resolveSafeStorageUri,
+    toSafeSegments,
+} from '@modules/common/storagePath'
 import type { TrashStore } from '@modules/common/trash/trashStore'
 import { openStorageDocument } from '@modules/editor/openDocument'
 import { parseTitle } from '@shared/markdown/core/heading'
@@ -856,14 +862,7 @@ export class WechatNewsService {
      * 因此只能内联成 data URI 再裁剪；路径必须落在存储根内且是 jpg/png，体积超限同样拒绝。
      */
     public async readCoverSource(request: WechatCoverSourceRequest): Promise<WechatCoverSourceResult> {
-        const root = resolveStorageRoot()
-        const uri = path.isAbsolute(request.path)
-            ? vscode.Uri.file(request.path)
-            : buildStorageUri(root, toSafeSegments(request.path, '封面'))
-        const relative = path.relative(root.fsPath, uri.fsPath)
-        if (relative.startsWith('..') || path.isAbsolute(relative)) {
-            throw new Error('封面图必须在文档保存目录内')
-        }
+        const uri = resolveSafeStorageUri(resolveStorageRoot(), request.path, '封面图')
         const mime = COVER_MIME[path.extname(uri.fsPath).toLowerCase()]
         if (mime === undefined) {
             throw new Error('封面只支持 jpg / png')

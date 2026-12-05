@@ -11,6 +11,7 @@ import { resolveStorageRoot } from '@modules/common/config'
 import { logger } from '@modules/common/logger'
 import { toStorageDocPath } from '@modules/common/storagePath'
 import { buildWebviewHtml } from '@modules/common/webviewHtml'
+import { postWebviewMessage } from '@modules/common/webviewPost'
 import {
     findAnnotation,
     insertAnnotation,
@@ -238,15 +239,11 @@ export class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
         try {
             const snapshot = await this.readSnapshot(document)
             // 不 await 投递：webview 未就绪时它可能长时间挂在 pending，把调用链一起拖住
-            panel.webview
-                .postMessage({ type: 'state', channel: 'editor', payload: this.toSnapshotMessage(snapshot, panel) })
-                .then(
-                    () => undefined,
-                    (error: unknown) => {
-                        const reason = error instanceof Error ? error.message : String(error)
-                        logger.warn(`编辑器快照投递失败：${document.uri.fsPath}（${reason}）`)
-                    },
-                )
+            postWebviewMessage(
+                panel.webview,
+                { type: 'state', channel: 'editor', payload: this.toSnapshotMessage(snapshot, panel) },
+                `编辑器快照（${document.uri.fsPath}）`,
+            )
         } catch (error) {
             logger.error(`编辑器快照推送失败：${document.uri.fsPath}`, error)
         }

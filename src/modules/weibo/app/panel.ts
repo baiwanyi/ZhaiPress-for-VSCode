@@ -20,6 +20,7 @@ import * as vscode from 'vscode'
 import { getZhaiConfig, resolveStorageRoot } from '@modules/common/config'
 import { sniffImageMime } from '@modules/common/imageSniff'
 import { logger } from '@modules/common/logger'
+import { dispatchByPrefix } from '@modules/common/routeDispatcher'
 import { buildStorageUri } from '@modules/common/storagePath'
 import { buildWebviewHtml } from '@modules/common/webviewHtml'
 import { getActivePanel, reportActivePanel } from '@modules/editor/activeDocument'
@@ -100,18 +101,34 @@ async function handlePanelMessage(
         // 图片选择与粘贴上传要读 uploads 清单并写字节流；ai/enhancePrompt 则转交 AI 服务。
         // 任一路由未注入时都落到兜底分支并回报「未登记」，不静默返回空结果。
         const toWebviewUri = (uri: vscode.Uri): string => panel.webview.asWebviewUri(uri).toString()
-        let result: unknown
-        if (WEIBO_UPLOAD_METHODS.has(method) && upload !== undefined) {
-            result = await upload.handle(method, payload, toWebviewUri)
-        } else if (WEIBO_MEDIA_METHODS.has(method) && media !== undefined) {
-            result = await media.handle(method, payload, toWebviewUri)
-        } else if (WEIBO_STOCK_METHODS.has(method) && stock !== undefined) {
-            result = await stock.handle(method, payload, toWebviewUri)
-        } else if (method === 'ai/enhancePrompt' && enhancePrompt !== undefined) {
-            result = await enhancePrompt(payload)
-        } else {
-            result = await routes.handle(method, payload)
+        const need = <T>(routes: T | undefined, label: string): T => {
+            if (routes === undefined) {
+                throw new Error(`微博${label}服务尚未就绪`)
+            }
+            return routes
         }
+        const result = await dispatchByPrefix(method, payload, [
+            {
+                matches: (name): boolean => WEIBO_UPLOAD_METHODS.has(name) && upload !== undefined,
+                handle: (name, data): Promise<unknown> => need(upload, '上传').handle(name, data, toWebviewUri),
+            },
+            {
+                matches: (name): boolean => WEIBO_MEDIA_METHODS.has(name) && media !== undefined,
+                handle: (name, data): Promise<unknown> => need(media, '媒体库').handle(name, data, toWebviewUri),
+            },
+            {
+                matches: (name): boolean => WEIBO_STOCK_METHODS.has(name) && stock !== undefined,
+                handle: (name, data): Promise<unknown> => need(stock, '在线图库').handle(name, data, toWebviewUri),
+            },
+            {
+                matches: (name): boolean => name === 'ai/enhancePrompt' && enhancePrompt !== undefined,
+                handle: (_name, data): Promise<unknown> => need(enhancePrompt, 'AI 优化')(data),
+            },
+            {
+                matches: (): boolean => true,
+                handle: (name, data): Promise<unknown> => routes.handle(name, data),
+            },
+        ])
         await panel.webview.postMessage({ type: 'response', reqId, ok: true, payload: result })
     } catch (error) {
         const text = toSafeErrorMessage(error)
