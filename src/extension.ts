@@ -10,6 +10,7 @@
 import * as vscode from 'vscode'
 import { assembleAiLayer } from './activation/aiLayer'
 import { assembleCloudbaseLayer } from './activation/cloudbaseLayer'
+import { onDeviceBindingChanged } from './activation/deviceAuthLayer'
 import { assembleEditorLayer } from './activation/editorLayer'
 import { registerLifecycleHooks } from './activation/lifecycle'
 import { assembleWechatLayer } from './activation/wechatLayer'
@@ -90,6 +91,7 @@ import {
     warmWeiboMetadata,
 } from './modules/weibo'
 import { zhaiImagePathPlugin, type MarkdownItLike } from './shared/markdown/render/host/zhaiImagePreview'
+import type { WorkflowNotifier } from './modules/common/dashboard/workflowNotifier'
 import type { IndexStatus } from './modules/common/indexer/indexService'
 import type { MarkdownEditorProvider } from './modules/editor/editorProvider'
 import type { ImageReferenceInput } from './modules/imagegen/ai/imageProvider'
@@ -198,6 +200,20 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<Zhai
     // 仪表盘打开/删除作品时会同步作品选定，故先于仪表盘创建
     const workflowRouter = new WorkflowRouter(db, indexService)
     workflowRouter.register(context.subscriptions)
+    const workflowNotifier: WorkflowNotifier = {
+        syncFromEditor: () => workflowRouter.syncFromEditor(),
+        selectProject: (dirPath) => workflowRouter.selectProject(dirPath),
+        clearProject: () => workflowRouter.clearProject(),
+        open: async (module, section) => {
+            await vscode.commands.executeCommand('zhai.openAiChat', {
+                module,
+                ...(section === undefined ? {} : { section }),
+            })
+        },
+        selectModule: async (module) => {
+            await vscode.commands.executeCommand('zhai.workflow.selectModule', module)
+        },
+    }
     const dashboardProvider = new DashboardViewProvider(
         context.extensionUri,
         db,
@@ -206,7 +222,8 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<Zhai
         notebookStore,
         trashStore,
         indexStatusEmitter.event,
-        workflowRouter,
+        workflowNotifier,
+        onDeviceBindingChanged,
     )
 
     // 微博面板：Cookie 存 SecretStorage（与公众号密钥同为系统级加密），图片缓存落 globalStorage
@@ -441,6 +458,7 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<Zhai
     // 仪表盘的封面、待办与公众号三组依赖都是后置注入的，全部就绪后才注册视图，
     // 避免依赖「VS Code 在 activate 返回前不会恢复视图」这一隐式前提
     context.subscriptions.push(
+        dashboardProvider,
         vscode.window.registerWebviewViewProvider(DashboardViewProvider.viewId, dashboardProvider),
     )
     // 鉴权失效时仪表盘与本面板都该知道：两个面板共用同一份 wechat 通道载荷
