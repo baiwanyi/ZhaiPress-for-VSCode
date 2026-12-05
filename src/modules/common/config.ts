@@ -14,6 +14,9 @@ const DEFAULT_STORAGE_DIR = '.zhai'
 /** 提示词目录名：未配置 prompt.rootPath 时占位于存储根之下；索引排除规则复用同一常量 */
 export const PROMPT_DIR = 'prompt'
 
+/** 存储根下统一缓存目录名：标注、媒体与在线图库的 SQLite 索引库共用同一目录 */
+export const STORAGE_CACHE_DIR = 'cache'
+
 /** 插件全部配置项的强类型视图 */
 export interface ZhaiConfig {
     /** 文档保存目录（空 = 用户主目录下的 .zhai） */

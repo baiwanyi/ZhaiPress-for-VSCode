@@ -17,7 +17,7 @@
 | 编辑体验基座 | **开源 Tiptap 3 自建 Notion-like 交互**（块拖拽、`/` 命令、turn into、块 id）；不引入官方商业模板 | 官方模板需订阅且自带 Cloud AI / 协作 / 重复 UI；其块级能力在开源扩展中已齐备（见 5.5） |
 | 浮动菜单 | **shadcn `Popover` + 自算坐标**，不启用 TipTap `BubbleMenu` | 保持 UI 层单一来源；`BubbleMenu` 自带一套浮层样式与 z-index，会和 shadcn 的 Portal 打架 |
 | 划线 | 自定义 `Mark`（颜色存 `data-color`），**数据不写入 Markdown** | 写 `==text==` 或 `<mark>` 会污染小说正文与 Git diff；标注数据走独立 SQLite 库 |
-| 划线 / 批注存储 | **独立 SQLite：`{存储根}/sqlite/annotations.db`**（与 `media.db` 同级） | 工作流总览页要跨文档分页、按时间/颜色/文档过滤并全文搜索，JSON sidecar 做这三件事代价高；索引库仍不参与（可被重建清空） |
+| 划线 / 批注存储 | **独立 SQLite：`{存储根}/cache/annotations.db`**（与 `media.db` 同级） | 工作流总览页要跨文档分页、按时间/颜色/文档过滤并全文搜索，JSON sidecar 做这三件事代价高；索引库仍不参与（可被重建清空） |
 | 锚点方案 | **引用 + 上下文 + 偏移**（W3C TextQuoteSelector 思路）三重冗余 | 可编辑文档里纯字符偏移必然失效；上下文用于变更后的模糊重定位 |
 | 批注锚定粒度 | **块级（段落）**，图标用 `Decoration.widget` 挂在段末 | 行内范围会随编辑撕碎；产品形态（段末图标 + 气泡）本身要求块级 |
 | AI 查询 | 新增 `editor/query` + `editor/query/abort` 协议，**流式**回传，shadcn `Dialog` 承载 | 复用 `AiProvider` + `UsageRecorder` 单例与现有 `StreamMessage` 机制 |
@@ -44,7 +44,7 @@
 
 | 资产 | 落点 | 说明 |
 |---|---|---|
-| 标注库 | `src/modules/editor/annotationRepository.ts` + `db/` | 事务写入、FTS5 检索、`VACUUM INTO` 快照；库文件 `{存储根}/sqlite/annotations.db` |
+| 标注库 | `src/modules/editor/annotationRepository.ts` + `db/` | 事务写入、FTS5 检索、`VACUUM INTO` 快照；库文件 `{存储根}/cache/annotations.db` |
 | 锚点算法 | `src/modules/editor/annotationAnchor.ts`（纯函数 + 单测） | `quote + prefix/suffix + 偏移` 三级重定位；两条路线共用同一份实现 |
 | 总览查询 | `annotationSearch.ts` | 分页 + 过滤 + 关键词（≥3 字走 FTS，1–2 字走 LIKE）；工作流页面直连 |
 | 数据契约 | `src/shared/types/editor.ts` | 字段一致，A→B 升级不需要数据迁移 |
@@ -452,9 +452,9 @@ const centerX = (start.left + end.right) / 2
 
 ## 八、划线方案
 
-### 8.1 数据模型：SQLite（`{存储根}/sqlite/annotations.db`）
+### 8.1 数据模型：SQLite（`{存储根}/cache/annotations.db`）
 
-**存储结论**：标注走**独立 SQLite 库**，位置与 `media.db` 同级（`{存储根}/sqlite/`），不写 Markdown 正文，也不进索引库 `index.db`。理由是三件事在 JSON sidecar 上做不好：工作流「标注总览」要跨文档分页与搜索；需要按时间 / 颜色 / 文档 / 关键词过滤；需要前缀匹配之外的检索能力。目录内的 `.db` 文件由用户随存储根一起备份或迁移，与图片、正文同进同退。
+**存储结论**：标注走**独立 SQLite 库**，位置与 `media.db` 同级（`{存储根}/cache/`），不写 Markdown 正文，也不进索引库 `index.db`。理由是三件事在 JSON sidecar 上做不好：工作流「标注总览」要跨文档分页与搜索；需要按时间 / 颜色 / 文档 / 关键词过滤；需要前缀匹配之外的检索能力。目录内的 `.db` 文件由用户随存储根一起备份或迁移，与图片、正文同进同退。
 
 **连接与降级**（照搬 `src/modules/media/db/connection.ts` 的既有模式）：
 
@@ -548,7 +548,7 @@ END;
 **损坏与备份**（与 `media.db` 的区别：媒体可从磁盘重建，标注不能）：
 
 - `quick_check` 失败时：关闭连接 → 原库改名 `annotations.db.corrupt-<时间戳>` → 建空库 → **向用户明示「标注库损坏，已留档到 xxx」**，不静默重建。`media.db` 那种「留档后重建即可」的策略在这里等于丢数据。
-- 快照：每日首次打开后（或累计 50 次写入后）执行 `VACUUM INTO '{存储根}/sqlite/backup/annotations-{yyyyMMdd}.db'`，只保留最近 7 份，备份只写不读，与记忆中的全局库备份待办同一口径。
+- 快照：每日首次打开后（或累计 50 次写入后）执行 `VACUUM INTO '{存储根}/cache/backup/annotations-{yyyyMMdd}.db'`，只保留最近 7 份，备份只写不读，与记忆中的全局库备份待办同一口径。
 - 迁移：所有 DDL 变更写进 `ensureAnnotationsSchema`，按 `user_version` 递增，旧库就地 `ALTER TABLE`，不做导出重建。
 
 **文件生命周期**（数据库内的路径维护）：
@@ -556,7 +556,7 @@ END;
 - `onDidRenameFiles`：`UPDATE annotations SET doc_path = ?, updated_at = ? WHERE doc_path = ?`，一个人工操作对应一条 SQL，不再有「两份文件谁为准」的问题。
 - `onDidDeleteFiles`：`UPDATE annotations SET orphaned = 1 WHERE doc_path = ?`，总览页可见、可批量清理，不物理删除。
 - 文档改标题：重定位时刷新 `doc_title` 快照。
-- 换存储根：连接缓存按新根重建，标注随新根的 `sqlite/annotations.db` 走；旧根数据留在旧目录，不做跨根搬运。
+- 换存储根：连接缓存按新根重建，标注随新根的 `cache/annotations.db` 走；旧根数据留在旧目录，不做跨根搬运。
 
 ### 8.2 颜色
 
@@ -874,7 +874,7 @@ src/shared/types/editor.ts                # 标注 / 查询 / 文档同步类型
 docs/modules/editor.md                    # 模块文档（实现期补）
 ```
 
-数据位置：标注落 `{存储根}/sqlite/annotations.db`（与 `media.db` 同级），不写 md、不进 `index.db`；`annotationRepository` / `annotationAnchor` / `db/` 在两条路线下都不改。
+数据位置：标注落 `{存储根}/cache/annotations.db`（与 `media.db` 同级），不写 md、不进 `index.db`；`annotationRepository` / `annotationAnchor` / `db/` 在两条路线下都不改。
 
 宿主接入点改动清单：
 
@@ -932,7 +932,7 @@ docs/modules/editor.md                    # 模块文档（实现期补）
 | AC-10 | 非侵入 | 划线 / 批注的增删改后，md 的 `mtime` 与内容 hash 均不变（可用脚本断言）；文件中不存在任何标注标记；原生文本编辑器打开行为不变 |
 | AC-11 | 回归 | `dashboard` / `workflow` 两个 webview 产物大小增幅 < 5%，现有页面无样式冲突 |
 | AC-12 | 标注总览 | 跨文档列表首屏 < 500ms（1000 条标注）；时间倒序正确；每条展示划线文本、时间、文档与段落后 40 字；关键词 ≥3 字走 FTS、1–2 字走 LIKE，均有结果；点击跳转选中原文；orphaned 项标注「原文已修改」且跳转给提示 |
-| AC-13 | 存储与恢复 | 库文件位于 `{存储根}/sqlite/annotations.db`；改存储根后页面展示新根数据，旧根数据不被改写；`quick_check` 失败时原库留档且用户能看到提示；`VACUUM INTO` 快照可被 SQLite 正常打开 |
+| AC-13 | 存储与恢复 | 库文件位于 `{存储根}/cache/annotations.db`；改存储根后页面展示新根数据，旧根数据不被改写；`quick_check` 失败时原库留档且用户能看到提示；`VACUUM INTO` 快照可被 SQLite 正常打开 |
 | AC-14 | 入口区分 | 资源管理器双击 / VSCode 新建的 `.md` → 原生编辑器；仪表盘打开笔记、作品章节、公众号正文 → 富文本；同一文件已有 tab 时聚焦复用、不新开第二个编辑器 tab；「用文本编辑器打开」可立即退回 |
 | AC-15 | 双编辑器并存 | 同一文件同时以文本与富文本打开时，任一端修改 500ms 内另一端可见；两端各自保存后内容一致；不出现静默覆盖或整段丢失 |
 | AC-16 | 活跃文档 | 富文本 tab 位于最前时，工作流面板的模块 / 作品归属随当前文档切换（不再停在上一个文档）；插入类操作在富文本下给出明确提示而不是静默失败 |
@@ -1003,7 +1003,7 @@ docs/modules/editor.md                    # 模块文档（实现期补）
 | # | 决策 | 推荐值 | 代价 |
 |---|---|---|---|
 | 1 | 接受档 A 的三处降级（无浮动菜单、段末图标不可点、查询退侧栏），还是走档 B 复刻参考图 | **先做共用层，两周后再定** | 档 A 约 9–15 人日；档 B 约 20–27 人日（均含总览页） |
-| 2 | 标注数据放 sidecar 还是 SQLite | **已定：SQLite**，`{存储根}/sqlite/annotations.db`（与 `media.db` 同级） | 换来跨文档分页 / 过滤 / FTS 检索；代价是库损坏不可从 md 重建，必须配快照与留档 |
+| 2 | 标注数据放 sidecar 还是 SQLite | **已定：SQLite**，`{存储根}/cache/annotations.db`（与 `media.db` 同级） | 换来跨文档分页 / 过滤 / FTS 检索；代价是库损坏不可从 md 重建，必须配快照与留档 |
 | 3 | 标注是否随存储根进 Git / 云同步 | **库文件随存储根一起走**（不做 sidecar） | 云同步完整性依赖 `journal_mode = DELETE`；跨端偏移漂移仍靠引用上下文重定位 |
 | 4 | 「写想法」是单条内容还是回复线程 | **P0 单条，P1 按需加线程** | 线程要自建重建逻辑，且 UI 不可定制 |
 | 5 | 插件打开的文档是否默认用富文本 | **是**，按 6.5 入口清单；资源管理器 / VSCode 新建仍走原生 | 需改造 5 个打开调用点与活跃文档抽象；用户仍可用「用文本编辑器打开」退回 |

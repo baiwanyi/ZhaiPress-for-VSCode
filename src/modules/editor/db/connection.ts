@@ -1,5 +1,5 @@
 /**
- * 标注库连接：按存储根打开 {root}/sqlite/annotations.db，与 media.db 同目录同 PRAGMA。
+ * 标注库连接：按存储根打开 {root}/cache/annotations.db，与 media.db 同目录同 PRAGMA。
  * 复用约定：连接按存储根缓存，切换存储根由 closeAnnotationDatabases 关闭；
  * 打开失败降级到扩展缓存目录（按存储根指纹分文件，多个根互不覆盖），损坏时留档后新建，
  * 并把留档路径回传给界面提示；
@@ -10,12 +10,10 @@ import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import Database from 'better-sqlite3'
+import { STORAGE_CACHE_DIR } from '@modules/common/config'
 import { logger } from '@modules/common/logger'
 import { ensureAnnotationSchema } from './schema'
 import type * as vscode from 'vscode'
-
-/** 库文件所在目录：与媒体索引同处存储根的 sqlite/ 下 */
-const ANNOTATION_INDEX_DIR = 'sqlite'
 
 /** 库文件名：改名等于用户标注丢失，勿动 */
 const ANNOTATION_DB_FILE = 'annotations.db'
@@ -101,7 +99,7 @@ function openAt(filePath: string): { db: Database.Database; corruptArchive: stri
 
 /** 库文件的预期绝对路径：设置页与提示文案用，不触发打开 */
 export function resolveAnnotationDbPath(root: vscode.Uri): string {
-    return path.join(root.fsPath, ANNOTATION_INDEX_DIR, ANNOTATION_DB_FILE)
+    return path.join(root.fsPath, STORAGE_CACHE_DIR, ANNOTATION_DB_FILE)
 }
 
 /**

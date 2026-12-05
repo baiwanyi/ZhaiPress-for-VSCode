@@ -1,5 +1,5 @@
 /**
- * 在线图库索引库连接：按存储根打开 {root}/sqlite/stock.db，并提供降级与损坏重建。
+ * 在线图库索引库连接：按存储根打开 {root}/cache/stock.db，并提供降级与损坏重建。
  * 复用约定：与 media.db 同一套 PRAGMA——DELETE 日志模式保证单文件，避免云盘把 -wal / -shm 拆成冲突副本；
  * synchronous 取 FULL，写入低频，元数据可靠优先于吞吐。
  * 关键约束：连接按存储根缓存，切换存储根时必须关闭旧连接；打开失败降级到扩展缓存目录并由界面提示；
@@ -8,10 +8,11 @@
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import Database from 'better-sqlite3'
+import { STORAGE_CACHE_DIR } from '@modules/common/config'
 import { logger } from '@modules/common/logger'
 import { ensureStockSchema } from './schema'
 import type * as vscode from 'vscode'
-import { STOCK_DB_FILE, STOCK_INDEX_DIR } from '../constants'
+import { STOCK_DB_FILE } from '../constants'
 
 /** PRAGMA：单文件日志模式 + 可靠写入，适配云盘与网络盘 */
 const PRAGMAS = [
@@ -76,7 +77,7 @@ export function openStockDatabase(root: vscode.Uri, cacheRoot: vscode.Uri): Stoc
     if (cached !== undefined) {
         return cached
     }
-    const primaryPath = path.join(root.fsPath, STOCK_INDEX_DIR, STOCK_DB_FILE)
+    const primaryPath = path.join(root.fsPath, STORAGE_CACHE_DIR, STOCK_DB_FILE)
     let opened: StockDatabase
     try {
         const { db, isRecovered } = openAt(primaryPath)

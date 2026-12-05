@@ -1,19 +1,17 @@
 /**
- * 在线图库常量：索引库位置、缩略图缓存、命名口径、体积与限流参数，供客户端、仓储与页面共用一份。
- * 复用约定：图片目录名取 @shared/types/stock 的 STOCK_DIR，本文件不再重复定义；
- * 索引目录名与媒体库同级（sqlite），库文件随存储根迁移，换根后按对账重建。
+ * 在线图库常量：索引库文件名、缩略图缓存、命名口径、体积与限流参数，供客户端、仓储与页面共用一份。
+ * 复用约定：图片目录名取 @shared/types/stock 的 STOCK_DIR，索引目录名统一取 common/config 的 STORAGE_CACHE_DIR，本文件不再重复定义；
+ * 库文件随存储根迁移，换根后按对账重建。
  * 关键约束：缩略图目录以点开头，已下载扫描必须跳过它，否则缓存会被当成用户资产；
  * 时间窗口与上限是跨文件契约，改这里等于改界面提示的口径，需同步 docs/modules/stock.md。
  */
 
-/** 索引目录：与媒体库的 sqlite 同级，只放数据库文件 */
-export const STOCK_INDEX_DIR = 'sqlite'
 /** 索引库文件名 */
 export const STOCK_DB_FILE = 'stock.db'
 /** 缩略图缓存目录：位于 unsplash/ 下，以点开头以便扫描跳过 */
 export const STOCK_THUMB_DIR = '.thumbs'
 
-/** 列表缓存文件名：位于存储根下，与 unsplash/ 目录平级，按页存浏览流与话题流的照片元数据 */
+/** 列表缓存文件名：位于存储根 cache/ 下，按页存浏览流与话题流的照片元数据 */
 export const STOCK_LIST_CACHE_FILE = 'unsplash.json'
 /**
  * 单页缓存有效期：按页计时，首页与后续页同一口径。

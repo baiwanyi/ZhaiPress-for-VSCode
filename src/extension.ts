@@ -315,7 +315,7 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<Zhai
     dashboardProvider.attachPressCoverStore(pressCoverStore)
     const pressAiService = new PressAiService(pressDb.get, ai.aiProvider, ai.usageRecorder)
     const imageRouter = new ImageProviderRouter(secrets)
-    // 媒体索引：按当前存储根懒打开 {root}/sqlite/media.db，切根后由连接缓存自行重建
+    // 媒体索引：按当前存储根懒打开 {root}/cache/media.db，切根后由连接缓存自行重建
     const mediaDbProvider = createStorageDatabaseProvider(openMediaDatabase, cacheRoot)
     // 标注库：工作流总览页与编辑区共用同一个连接工厂，换根后由连接缓存重建
     const annotationDbProvider = createStorageDatabaseProvider(openAnnotationDatabase, cacheRoot)
@@ -341,7 +341,7 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<Zhai
     const mediaRoutes = new MediaRoutes(mediaLibraryService)
     // 上传：独立于媒体库，落 {root}/images/uploads/{YYYYMM}，不写任何索引（磁盘即清单）
     const uploadRoutes = new UploadRoutes(new UploadService())
-    // 在线图库：索引按当前存储根懒打开 {root}/sqlite/stock.db，密钥只从 SecretStorage 读
+    // 在线图库：索引按当前存储根懒打开 {root}/cache/stock.db，密钥只从 SecretStorage 读
     const stockDbProvider = createStorageDatabaseProvider(openStockDatabase, cacheRoot)
     const stockClient = new StockClient(async (): Promise<string | undefined> => secrets.get('unsplashAccessKey'))
     const stockLibraryService = new StockLibraryService({

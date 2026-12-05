@@ -5,7 +5,7 @@
 **状态**：已定稿，待实施
 **宿主**：VSCode 插件 Zhai（宅桌面）
 **图库目录**：`{storage.rootPath}/unsplash/{YYYYMM}/`
-**索引库**：`{storage.rootPath}/sqlite/stock.db`
+**索引库**：`{storage.rootPath}/cache/stock.db`
 **上游接口**：Unsplash API v1（`https://api.unsplash.com`）
 
 ---
@@ -50,7 +50,7 @@
 | 维度 | `media` 模块 | 本模块 |
 | --- | --- | --- |
 | 目录 | `images/{YYYYMM}/` | `unsplash/{YYYYMM}/` |
-| 索引 | `sqlite/media.db` | `sqlite/stock.db` |
+| 索引 | `cache/media.db` | `cache/stock.db` |
 | 来源 | 出图、导入、迁移 | Unsplash 下载、手工放入 |
 | 名字 | 宿主生成（14 位时间戳 + 6 位随机） | 上游给定（`{photoId}.{ext}`） |
 | 引用统计 | 有（`media_usage`，一行一条） | 无，只在 `stock_photos.scope` 记首次使用的文档类型 |
@@ -156,9 +156,10 @@ Unsplash 按**应用**限流（Demo 应用 50 次/小时，Production 5000 次/�
 │   └── .thumbs/                ← 搜索结果缩略图缓存，不参与「已下载」扫描
 │       └── Kq2WnB6x9eA.jpg
 ├── images/202611/              ← 媒体库，与本模块无关
-├── sqlite/
+├── cache/
 │   ├── media.db
-│   └── stock.db                ← 本模块索引
+│   ├── stock.db                ← 本模块索引
+│   └── unsplash.json           ← 本模块列表缓存
 ├── notes/202611/
 ├── press/{作品名}/
 └── wechat/{批次}/
@@ -198,7 +199,7 @@ Unsplash 按**应用**限流（Demo 应用 50 次/小时，Production 5000 次/�
 
 ### 4.1 存储位置
 
-`{storage.rootPath}/sqlite/stock.db`，与 `media.db` 同级、同 `journal_mode = DELETE`（单文件，避免云盘同步 `-wal` / `-shm` 冲突；本库写入低频，元数据优先级高于性能）。
+`{storage.rootPath}/cache/stock.db`，与 `media.db` 同级、同 `journal_mode = DELETE`（单文件，避免云盘同步 `-wal` / `-shm` 冲突；本库写入低频，元数据优先级高于性能）。
 
 打开方式复用 `common/db/openDatabase` 的 `journalMode` 可选参数；按当前 `resolveStorageRoot()` 求值，连接按根缓存，配置变更后关闭旧连接。打开失败降级到缓存目录并提示「在线图库索引已临时重建，历史署名不可用」——图片本体在 `unsplash/` 下，不受影响。
 
@@ -246,7 +247,7 @@ CREATE INDEX IF NOT EXISTS idx_stock_photo_month ON stock_photos(rel_path);
 
 ### 4.4 列表缓存（`unsplash.json`）
 
-浏览流与话题流**按页**把照片元数据落 `{storage.rootPath}/unsplash.json`，与 `unsplash/` 目录平级、不进索引库：它是可随时删除的缓存，删掉后下一次访问自然重建。
+浏览流与话题流**按页**把照片元数据落 `{storage.rootPath}/cache/unsplash.json`，与其它索引缓存同目录、不进索引库：它是可随时删除的缓存，删掉后下一次访问自然重建。
 
 ```json
 {
@@ -368,7 +369,7 @@ idle → loadingFirst → ready | empty | error
 - **配额闸门**：`isEnabled` 取 `stock/status.configured`，未配置密钥时一个请求都不发（此前会先撞一次 `not-configured`）。
 - **话题清单**：标签行是前端固定的 12 项（「推荐」+ 11 个常用话题，顺序同 Unsplash 官网导航，中文显示名 + 上游 slug），点击即浏览该话题，不回源拉取标签。
 - **分页**：浏览流、话题流与关键词搜索同一口径——`page` 从 1 起，`hasMore = page < totalPages && page < 5`（上限 5 页，只在前端封顶），追加时按 `photoId` 过滤已存在的条目。
-- **按页缓存**：宿主按「列表键 + 页码」命中 `unsplash.json`，该页未过期（8 小时）直接返回并本地化缩略图，`isSyncing` 不置位；续载第 N 页时才回源第 N 页，不预取后续页。
+- **按页缓存**：宿主按「列表键 + 页码」命中 `cache/unsplash.json`，该页未过期（8 小时）直接返回并本地化缩略图，`isSyncing` 不置位；续载第 N 页时才回源第 N 页，不预取后续页。
 - **刷新**：「更多 - 刷新」与 8 小时定时器带 `refresh: true`，只强制刷新当前列表的首页（后续页随 items 一起重置），二者共用同一个入口，只作用于当前话题与筛选；刷新期间菜单项显示「同步中…」并禁用。
 - **失败处理**：首屏失败走错误态并提供「重试」；强制刷新失败与续载下一页失败只 toast、保留已展示的列表，继续滚动会再试同一页。
 - **自动加载**：搜索面板底部哨兵进视口（提前 300px）即续载，没有「加载更多」按钮；`items` 变化即重建观察，一屏没填满会链式补载到填满或触顶。
@@ -523,7 +524,7 @@ stock/insert { photoId }
  │     └ 命中且文件存在 → source='local'
  │          · 跳过内存缓存与网络，不发请求、不耗配额
  │          · 若 download_location 有值且本次触发过计数 → 跳过（已计过）
- ├ 3. 内存缓存 → 磁盘 unsplash.json 的元数据 → 下载
+ ├ 3. 内存缓存 → 磁盘 cache/unsplash.json 的元数据 → 下载
  ├ 4. 两处都未命中 → GET /photos/{id} 回源一次 → 下载
  ├ 5. 下载：w/q/fm 参数、30s 超时、退避 3 次、content-type 校验、体积降档
  ├ 6. 落盘 unsplash/{YYYYMM}/{photoId}.{ext}
@@ -599,11 +600,11 @@ if (zhaiRelative !== null) {
 | `src/modules/stock/constants.ts`（新） | 目录名 `unsplash`、缩略图目录 `.thumbs`、扩展名白名单、体积上限、id 正则、窗口长度 |
 | `src/modules/stock/client.ts`（新） | HTTP：端点、请求头、响应收窄、三道闸门、退避重试、错误码归一（`invalid-key` / `forbidden` / `rate-limited` / `network` / `server`） |
 | `src/modules/stock/cache.ts`（新） | 内存 `photoId → {urls, links, photographer, alt}`（TTL 10 分钟，上限 500 条）+ 缩略图落盘与 TTL 清理 |
-| `src/modules/stock/db/connection.ts`（新） | `sqlite/stock.db` 打开、建表、降级与 `quick_check` |
+| `src/modules/stock/db/connection.ts`（新） | `cache/stock.db` 打开、建表、降级与 `quick_check` |
 | `src/modules/stock/repository.ts`（新） | 表读写：`insert` / `find` / `list` / `remove` / `markMissing` |
 | `src/modules/stock/stockNaming.ts`（新） | `buildUnsplashPath(photoId, ext, at)` → `{ relPath, monthDir, dirUri }`，目录创建前先探测 `photoId` 合法性 |
 | `src/modules/stock/stockLibraryService.ts`（新） | `downloaded()` 磁盘扫描 + 对账、`remove()`、`status()` 计数 |
-| `src/modules/stock/stockListCache.ts`（新） | `{root}/unsplash.json` 按页读写：不可信输入校验、`.part` + rename 落盘、读改写排队、按页 8 小时过期与每页条数一致性判定 |
+| `src/modules/stock/stockListCache.ts`（新） | `{root}/cache/unsplash.json` 按页读写：不可信输入校验、`.part` + rename 落盘、读改写排队、按页 8 小时过期与每页条数一致性判定 |
 | `src/modules/stock/stockService.ts`（新） | `status` / `search`（关键词走远端分页，浏览流与话题流按页走缓存）/ `insert` / `thumb` / `keySave` / `keyClear`；同一「列表键 + 页码」的并发请求合并为一次 |
 | `src/modules/stock/stockRoutes.ts`（新） | 方法分发，未登记即抛错 |
 | `src/modules/common/secrets.ts` | `SECRET_KEYS` 增 `unsplashAccessKey` |
@@ -731,7 +732,7 @@ if (zhaiRelative !== null) {
 | --- | --- | --- | --- |
 | 1 | 存储目录 | 统一 `unsplash/{YYYYMM}/`，不按内容类型分 | 同一张图在多篇文章复用时不产生副本；断网与配额耗尽时仍可用 |
 | 2 | 文件名 | 沿用 Unsplash 下载名 `{photoId}.{ext}`，不拼时间戳 | 上游已给定唯一名，省掉命名器与冲突顺延；天然去重 |
-| 3 | 索引库 | 存储根 `sqlite/stock.db`，`photo_id` 单列主键 | 与 `media.db` 同级随根迁移；单键即可唯一 |
+| 3 | 索引库 | 存储根 `cache/stock.db`，`photo_id` 单列主键 | 与 `media.db` 同级随根迁移；单键即可唯一 |
 | 4 | 是否入媒体库 | 不入 | 合库要改扫描范围、路径白名单、引用解析三处，收益不抵成本 |
 | 5 | 页面结构 | 搜索为首页，已下载为二级视图（标题行按钮进入、返回退出） | 300px 侧栏里平铺两个 tab 会与标题、筛选行抢位；二级视图仍保留本地可用性 |
 | 6 | 正文引用 | 一律 `@zhai/` 绝对引用 | 图不在文档目录，相对路径随文档移动失效 |
