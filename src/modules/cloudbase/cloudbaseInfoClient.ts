@@ -1,12 +1,14 @@
 /**
  * 云开发信息客户端：宿主通过 CLI 登录态读取实时用量。
  * 复用约定：先经设备会话取得 Bearer，再调用 cloudbase-info 云函数；管理 API 临时凭据由宿主现取现传。
- * 关键约束：不缓存令牌、不读取 .env、不把云端原始错误体回传 Webview；临时凭据只通过仅宿主可见的请求头传递。
+ * 关键约束：不缓存令牌、环境 ID 从项目根 .env 现取现用、不把云端原始错误体回传 Webview；
+ * 临时凭据只通过仅宿主可见的请求头传递。
  */
 import { spawn } from 'node:child_process'
-import * as vscode from 'vscode'
 import { ProxyClientError } from '@modules/cloudbase/deviceAuth/proxySession'
+import { readCloudbaseEnvId } from '@modules/cloudbase/envConfig'
 import type { CloudbaseHealthPayload, CloudbaseInfoPayload, CloudbaseStatusPayload } from '@shared/types/cloudbase'
+import type * as vscode from 'vscode'
 import { getDeviceAuthSession, notifyDeviceBindingChanged } from '../../activation/deviceAuthLayer'
 
 /** 请求超时：与设备会话请求保持一致 */
@@ -101,16 +103,10 @@ function parseCliJson(stdout: string): unknown {
     }
 }
 
-/** 读取当前 envId */
-function readEnvId(): string {
-    const envId = vscode.workspace.getConfiguration('zhai.cloudbase').get<string>('envId', '').trim()
-    if (envId.length === 0) throw new Error('尚未配置云开发环境 ID')
-    return envId
-}
-
 /** 从 CLI 登录态读取管理 API 临时凭据 */
-async function readTemporaryCredentials(): Promise<TemporaryCredentials> {
-    const envId = readEnvId()
+async function readTemporaryCredentials(extensionUri: vscode.Uri): Promise<TemporaryCredentials> {
+    const envId = readCloudbaseEnvId(extensionUri)
+    if (envId.length === 0) throw new Error('尚未配置云开发环境 ID，请在项目根 .env 中配置 CLOUDBASE_ENV_ID')
     const result = await runCli(['-e', envId, 'secrets', 'get', '--json'], SECRETS_TIMEOUT_MS)
     const payload = parseCliJson(result.stdout)
     if (!isRecord(payload) || !isRecord(payload['data'])) {
@@ -162,10 +158,10 @@ function isInvalidCredential(cause: unknown): boolean {
 }
 
 /** 读取云开发信息：force 为 true 时绕过云端 15 分钟缓存，强制实时查询 */
-export async function getCloudbaseInfo(force = false): Promise<CloudbaseInfoPayload> {
+export async function getCloudbaseInfo(extensionUri: vscode.Uri, force = false): Promise<CloudbaseInfoPayload> {
     const session = getDeviceAuthSession()
     if (session === null) {
-        throw new Error('尚未配置云开发环境，请先在设置中填写环境 ID')
+        throw new Error('尚未配置云开发环境，请在项目根 .env 中配置 CLOUDBASE_ENV_ID')
     }
     let token: string
     try {
@@ -177,7 +173,7 @@ export async function getCloudbaseInfo(force = false): Promise<CloudbaseInfoPayl
         }
         throw cause
     }
-    const temporary = await readTemporaryCredentials()
+    const temporary = await readTemporaryCredentials(extensionUri)
     // 凭据只走请求头：不进 URL，避免临时密钥随访问日志或代理留存；query 仅承载 force
     const query = new URLSearchParams(force ? { force: '1' } : {})
     const url = `${session.platformOrigin()}/cloudbase/info?${query.toString()}`

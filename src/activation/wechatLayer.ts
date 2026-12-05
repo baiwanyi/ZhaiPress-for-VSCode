@@ -7,6 +7,7 @@
  * 随面板打开漂移；本层创建的监听、广播器一律登记到 context.subscriptions。
  */
 import * as vscode from 'vscode'
+import { watchCloudbaseEnv } from '@modules/cloudbase/envConfig'
 import { runWithLoggedFailure } from '@modules/common/asyncTask'
 import { resolveStorageRoot } from '@modules/common/config'
 import { openInSimpleBrowser } from '@modules/common/simpleBrowser'
@@ -100,13 +101,11 @@ export function assembleWechatLayer(deps: WechatLayerDeps): WechatLayer {
         }),
     })
     // 云开发服务器装配：公众号请求全部经它转发，客户端不再持有 AppSecret、不再换取 access_token
-    // 会话由 cloudbaseLayer 装配；环境 ID 变更时该层重建会话，这里重新绑定 Invoker 以指向新会话
+    // 会话由 cloudbaseLayer 装配；.env 变更时该层重建会话，这里重新绑定 Invoker 以指向新会话
     applyWechatProxyTransport(context)
     context.subscriptions.push(
-        vscode.workspace.onDidChangeConfiguration((event) => {
-            if (event.affectsConfiguration('zhai.cloudbase.envId')) {
-                applyWechatProxyTransport(context)
-            }
+        watchCloudbaseEnv(context, () => {
+            applyWechatProxyTransport(context)
         }),
     )
     const accounts = new WechatAccountService({

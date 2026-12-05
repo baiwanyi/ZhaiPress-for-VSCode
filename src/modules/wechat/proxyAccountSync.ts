@@ -38,7 +38,7 @@ export interface WechatAccountSyncTransport {
 }
 
 /** 未配置平台基址时的统一提示，与设备类方法共用一句 */
-const UNCONFIGURED_MESSAGE = '尚未配置云开发服务器地址：请在设置中填写云开发环境 ID 后重试'
+const UNCONFIGURED_MESSAGE = '尚未配置云开发服务器地址：请在项目根 .env 中配置 CLOUDBASE_ENV_ID 后重试'
 
 /** 收窄平台回写的动作范围：只保留非空字符串，脏值丢弃而不是整条失败 */
 function readActionScope(value: unknown): string[] {

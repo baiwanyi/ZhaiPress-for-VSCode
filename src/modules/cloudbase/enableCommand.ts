@@ -2,23 +2,25 @@
  * CloudBase 环境启用：收集 envId、检查 CLI 登录态、创建环境级配置并部署云函数。
  * 复用约定：所有 CloudBase CLI 调用集中在本模块，进度由调用方注入的 step 呈现；
  * 命令注册与配对流程的自动补齐共用同一套 provisionCloudbase 流程。
- * 关键约束：envId 写入 VSCode 设置；API Key 与主密钥只写入本机 .env 供部署注入与配对码签发，
- * 不写日志、不回显、不进入 Webview。
+ * 关键约束：envId、API Key 与主密钥都只写入项目根 .env 供部署注入与配对码签发，
+ * 不再写入 VSCode 设置；不写日志、不回显、不进入 Webview。
  */
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
-import path from 'node:path'
 import * as vscode from 'vscode'
+import {
+    readCloudbaseEnv,
+    readCloudbaseEnvId,
+    resolveCloudbaseEnvPath,
+    writeCloudbaseEnv,
+} from './envConfig'
 import type { ToastService } from '../common/toastService'
 import { logger } from '../common/logger'
 
 /** 命令 ID */
 export const ENABLE_CLOUDBASE_COMMAND = 'zhai.cloudbase.enable'
 
-/** 环境 ID 设置键 */
-const ENV_ID_SECTION = 'zhai.cloudbase'
-const ENV_ID_KEY = 'envId'
+/** 环境 ID 合法格式 */
 const ENV_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/u
 
 /** 等待用户完成终端登录的最长时间 */
@@ -31,31 +33,19 @@ interface CliResult {
     readonly code: number | null
 }
 
-/** 读取当前 envId */
-function readEnvId(): string {
-    return vscode.workspace.getConfiguration(ENV_ID_SECTION).get<string>(ENV_ID_KEY, '').trim()
-}
-
-/** 保存 envId 到用户设置 */
-async function saveEnvId(envId: string): Promise<void> {
-    await vscode.workspace.getConfiguration(ENV_ID_SECTION).update(ENV_ID_KEY, envId, vscode.ConfigurationTarget.Global)
-}
-
-/** 确保 envId 存在：为空时弹窗输入并保存 */
-async function ensureEnvId(): Promise<string | null> {
-    const current = readEnvId()
+/** 确保 envId 存在：.env 为空时弹窗输入，由调用方一并写回 .env */
+async function ensureEnvId(extensionUri: vscode.Uri): Promise<string | null> {
+    const current = readCloudbaseEnvId(extensionUri)
     if (current.length > 0) return current
     const input = await vscode.window.showInputBox({
         title: '启用 CloudBase',
-        prompt: '请输入 CloudBase 环境 ID（envId）',
+        prompt: '请输入 CloudBase 环境 ID（envId），将写入项目根 .env',
         placeHolder: '例如 your-env-1gabcdef1234',
         ignoreFocusOut: true,
         validateInput: (value): string | undefined => ENV_ID_PATTERN.test(value.trim()) ? undefined : '环境 ID 只能包含字母、数字、下划线和短横线',
     })
     if (input === undefined) return null
-    const envId = input.trim()
-    await saveEnvId(envId)
-    return envId
+    return input.trim()
 }
 
 /** 判断云端资源是否已存在：重复启用时视为幂等成功 */
@@ -159,53 +149,6 @@ async function ensureLogin(cwd: string, notify: (message: string) => void): Prom
     throw new Error('CloudBase CLI 登录超时')
 }
 
-/** 读取或写入 .env 键值 */
-function readEnvFile(envPath: string): Map<string, string> {
-    const values = new Map<string, string>()
-    if (!existsSync(envPath)) return values
-    for (const line of readFileSync(envPath, 'utf8').split(/\r?\n/u)) {
-        const matched = /^(?:export\s+)?([A-Z][A-Z0-9_]*)=(.*)$/u.exec(line.trim())
-        const key = matched?.[1]
-        const value = matched?.[2]
-        if (key !== undefined && value !== undefined) values.set(key, value)
-    }
-    return values
-}
-
-/** 读取本机 .env 中的服务端 API Key：用作配对码 HTTP 签发的调用凭据 */
-export function readPairingCredential(context: vscode.ExtensionContext): string | null {
-    const envPath = path.join(context.extensionUri.fsPath, '.env')
-    const value = readEnvFile(envPath).get('CLOUDBASE_APIKEY')
-    if (value === undefined || value.trim().length === 0) return null
-    return value.trim()
-}
-
-/** 写回 .env：只改指定键，不覆盖其它配置 */
-function writeEnvFile(envPath: string, values: Map<string, string>): void {
-    const lines = existsSync(envPath)
-        ? readFileSync(envPath, 'utf8').split(/\r?\n/u)
-        : ['# CloudBase deployment configuration']
-    const keys = new Set(values.keys())
-    const output: string[] = []
-    const seen = new Set<string>()
-    for (const line of lines) {
-        const matched = /^(?:export\s+)?([A-Z][A-Z0-9_]*)=/u.exec(line.trim())
-        const key = matched?.[1]
-        if (key !== undefined && keys.has(key)) {
-            if (!seen.has(key)) {
-                output.push(`${key}=${values.get(key) ?? ''}`)
-                seen.add(key)
-            }
-            continue
-        }
-        output.push(line)
-    }
-    for (const [key, value] of values) {
-        if (!seen.has(key)) output.push(`${key}=${value}`)
-    }
-    writeFileSync(envPath, `${output.join('\n').replace(/\n{3,}/gu, '\n\n')}\n`, 'utf8')
-}
-
 /** 创建服务端 API Key 并写入 .env */
 async function ensureApiKey(envId: string, cwd: string, values: Map<string, string>, notify: (message: string) => void): Promise<void> {
     const existing = values.get('CLOUDBASE_APIKEY')?.trim() ?? ''
@@ -276,7 +219,7 @@ export async function provisionCloudbase(
     step: (message: string) => void,
 ): Promise<boolean> {
     step('检查环境 ID')
-    const envId = await ensureEnvId()
+    const envId = await ensureEnvId(context.extensionUri)
     if (envId === null) return false
     const extensionRoot = context.extensionUri.fsPath
 
@@ -287,12 +230,12 @@ export async function provisionCloudbase(
     await ensureLogin(extensionRoot, step)
 
     step('准备环境配置')
-    const envPath = path.join(extensionRoot, '.env')
-    const values = readEnvFile(envPath)
+    const envPath = resolveCloudbaseEnvPath(context.extensionUri)
+    const values = readCloudbaseEnv(envPath)
     values.set('CLOUDBASE_ENV_ID', envId)
     ensureMasterKeys(values)
     await ensureApiKey(envId, extensionRoot, values, step)
-    writeEnvFile(envPath, values)
+    writeCloudbaseEnv(envPath, values)
 
     step('构建并部署云函数')
     const deploy = await runCommand('pnpm', ['run', 'cloudbase:deploy'], extensionRoot, 15 * 60_000)

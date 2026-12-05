@@ -10,15 +10,14 @@ import * as vscode from 'vscode'
 import type { ProxySession } from '@modules/cloudbase/deviceAuth/proxySession'
 import type { DeviceSummary, PairingCodeIssued } from '@shared/types/cloudbaseDevice'
 import { PRIVACY_NOTICE } from '@shared/types/cloudbaseDevice'
-import { readPairingCredential } from './enableCommand'
+import { readCloudbaseEnvId, readPairingCredential } from './envConfig'
 import { notifyDeviceBindingChanged } from '../../activation/deviceAuthLayer'
 
 /** 配对码签发路径与动作：挂在统一网关根路径，由 body 指定动作 */
 const PAIRING_CODE_PATH = '/cloudbase'
 const PAIRING_CODE_ACTION = 'pairingCode.issue'
-/** 插件设置中的云开发环境 ID：getConfiguration 的 section 与 key */
-const CLOUDBASE_ENV_SECTION = 'zhai.cloudbase'
-const CLOUDBASE_ENV_KEY = 'envId'
+/** 环境 ID 合法格式 */
+const ENV_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/u
 /** 签发请求超时 */
 const REQUEST_TIMEOUT_MS = 60_000
 
@@ -133,11 +132,11 @@ function readPairingPayload(raw: unknown): PairingCodeIssued {
     return { code, expiresAt }
 }
 
-/** 读取插件配置的环境 ID */
-function readEnvId(): string {
-    const envId = vscode.workspace.getConfiguration(CLOUDBASE_ENV_SECTION).get<string>(CLOUDBASE_ENV_KEY, '').trim()
-    if (!/^[A-Za-z0-9_-]{1,64}$/u.test(envId)) {
-        throw new Error('请先在插件设置中填写有效的云开发环境 ID')
+/** 读取项目根 .env 的环境 ID */
+function readEnvId(extensionUri: vscode.Uri): string {
+    const envId = readCloudbaseEnvId(extensionUri)
+    if (!ENV_ID_PATTERN.test(envId)) {
+        throw new Error('请先在 .env 中配置有效的 CLOUDBASE_ENV_ID')
     }
     return envId
 }
@@ -166,7 +165,7 @@ async function invokePairingCode(envId: string, credential: string): Promise<Pai
 
 /** 通过统一网关签发一次性配对码；本机缺少服务端 API Key 时给出可执行提示 */
 export async function issuePairingCode(context: vscode.ExtensionContext): Promise<PairingCodeIssued> {
-    const envId = readEnvId()
+    const envId = readEnvId(context.extensionUri)
     const credential = readPairingCredential(context)
     if (credential === null) {
         throw new Error('尚未配置服务端 API Key，请先执行「启用 CloudBase」')
@@ -237,7 +236,7 @@ export function registerCloudbaseDeviceBindingCommands(
         const session = getSession()
         if (session === null) {
             void vscode.window.showWarningMessage(
-                '尚未配置云开发环境：请在设置里填写「宅写作：云开发 → 环境 ID」后重试',
+                '尚未配置云开发环境：请在项目根 .env 中配置 CLOUDBASE_ENV_ID 后重试',
             )
             return null
         }

@@ -403,7 +403,7 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
             case 'cloudbase/info': {
                 const isForce =
                     typeof payload === 'object' && payload !== null && 'force' in payload && payload.force === true
-                return getCloudbaseInfo(isForce)
+                return getCloudbaseInfo(this.extensionUri, isForce)
             }
             case 'cloudbase/status': {
                 return getCloudbaseStatus()

@@ -5,8 +5,12 @@
  * 网络与配置类错误必须原样上抛，不能误清除本机绑定状态。
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import * as vscode from 'vscode'
 import { getCloudbaseInfo } from '@modules/cloudbase/cloudbaseInfoClient'
 import { ProxyClientError } from '@modules/cloudbase/deviceAuth/proxySession'
+
+/** 测试用扩展目录：这些用例在 ensureSession 阶段即抛错，不会真正读取 .env */
+const EXTENSION_URI = vscode.Uri.file('/tmp/zhai-extension')
 
 const { session, notifyMock } = vi.hoisted(() => ({
     session: {
@@ -32,7 +36,7 @@ describe('getCloudbaseInfo 凭据失效处理', () => {
         session.ensureSession.mockRejectedValue(
             new ProxyClientError('AUTH_INVALID', '设备凭据无效，请重新配对', 401, false),
         )
-        await expect(getCloudbaseInfo()).rejects.toThrow('设备凭据无效，请重新配对')
+        await expect(getCloudbaseInfo(EXTENSION_URI)).rejects.toThrow('设备凭据无效，请重新配对')
         expect(session.clearCredentials).toHaveBeenCalledTimes(1)
         expect(notifyMock).toHaveBeenCalledTimes(1)
     })
@@ -41,8 +45,8 @@ describe('getCloudbaseInfo 凭据失效处理', () => {
         session.ensureSession
             .mockRejectedValueOnce(new ProxyClientError('CREDENTIAL_INVALID', '凭据密文无法解密', 500, false))
             .mockRejectedValueOnce(new ProxyClientError('AUTH_REVOKED', '设备已吊销', 401, false))
-        await expect(getCloudbaseInfo()).rejects.toThrow('凭据密文无法解密')
-        await expect(getCloudbaseInfo()).rejects.toThrow('设备已吊销')
+        await expect(getCloudbaseInfo(EXTENSION_URI)).rejects.toThrow('凭据密文无法解密')
+        await expect(getCloudbaseInfo(EXTENSION_URI)).rejects.toThrow('设备已吊销')
         expect(session.clearCredentials).toHaveBeenCalledTimes(2)
         expect(notifyMock).toHaveBeenCalledTimes(2)
     })
@@ -51,7 +55,7 @@ describe('getCloudbaseInfo 凭据失效处理', () => {
         session.ensureSession.mockRejectedValue(
             new ProxyClientError('NETWORK_ERROR', '无法连接云开发服务器', 0, true),
         )
-        await expect(getCloudbaseInfo()).rejects.toThrow('无法连接云开发服务器')
+        await expect(getCloudbaseInfo(EXTENSION_URI)).rejects.toThrow('无法连接云开发服务器')
         expect(session.clearCredentials).not.toHaveBeenCalled()
         expect(notifyMock).not.toHaveBeenCalled()
     })

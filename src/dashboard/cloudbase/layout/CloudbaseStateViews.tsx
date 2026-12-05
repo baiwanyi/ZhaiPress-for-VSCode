@@ -75,7 +75,7 @@ export function UnconfiguredView({ error, isEnabling, onEnable }: UnconfiguredVi
     return (
         <InfoCard description="尚未配置云开发环境 ID">
             <GuideContent
-                description="点击后将要求输入环境 ID 并保存，然后通过 CloudBase CLI 登录、部署并初始化云函数。"
+                description="点击后将要求输入环境 ID 并写入项目根 .env，然后通过 CloudBase CLI 登录、部署并初始化云函数。"
                 buttonLabel="启用 CloudBase"
                 isLoading={isEnabling}
                 onConfirm={onEnable}

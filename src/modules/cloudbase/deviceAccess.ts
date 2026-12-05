@@ -21,7 +21,7 @@ export interface DeviceBindingAccess {
 }
 
 /** 未配置平台基址时的统一提示：与命令、账号页共用同一句，避免多处文案漂移 */
-const UNCONFIGURED_MESSAGE = '尚未配置云开发环境 ID：请在设置中填写后重试'
+const UNCONFIGURED_MESSAGE = '尚未配置云开发环境 ID：请在项目根 .env 中配置 CLOUDBASE_ENV_ID 后重试'
 
 /** 取会话：未配置平台时给出可执行提示，不静默失败 */
 function requireSession(session: ProxySession | null): ProxySession {

@@ -24,7 +24,7 @@ export interface WechatAccountCredentialTransport {
 }
 
 /** 未配置平台基址时的统一提示 */
-const UNCONFIGURED_MESSAGE = '尚未配置云开发服务器地址：请在设置中填写云开发环境 ID 后重试'
+const UNCONFIGURED_MESSAGE = '尚未配置云开发服务器地址：请在项目根 .env 中配置 CLOUDBASE_ENV_ID 后重试'
 
 /**
  * 构造凭据代理传输。

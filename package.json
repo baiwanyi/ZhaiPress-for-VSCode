@@ -506,27 +506,15 @@
                         "markdownDescription": "信息流屏蔽关键字：正文（含转发正文）包含任一关键字的整条微博不再显示（忽略英文大小写）。面板「设置」里按行编辑，每行一个关键字"
                     }
                 }
-            },
-            {
-                "title": "宅写作：云开发",
-                "order": 10,
-                "properties": {
-                    "zhai.cloudbase.envId": {
-                        "type": "string",
-                        "default": "",
-                        "scope": "machine-overridable",
-                        "markdownDescription": "腾讯云开发环境 ID（形如 `webianone-xxxx`）。只需填写环境 ID，插件自动拼出统一入口 `https://<环境ID>.service.tcloudbase.com/cloudbase`（设备鉴权 `/cloudbase/device`、云开发信息 `/cloudbase/info`）与公众号业务地址 `https://<环境ID>.service.tcloudbase.com/wechat`；留空时公众号中转不可用。"
-                    }
-                }
             }
         ]
     },
     "dependencies": {
-        "@tencent-ai/agent-sdk": "^0.3.304",
+        "@tencent-ai/agent-sdk": "^0.3.309",
         "better-sqlite3": "^13.2.0",
         "cloudbaseone": "workspace:*",
         "date-fns": "^4.4.0",
-        "juice": "^12.2.3",
+        "juice": "^12.2.7",
         "qrcode": "^1.5.4",
         "rehype-parse": "^9.0.1",
         "rehype-remark": "^10.0.1",

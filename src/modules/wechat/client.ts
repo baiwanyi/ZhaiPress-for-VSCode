@@ -53,7 +53,7 @@ export async function invokeWechatAction(
         return {
             ok: false,
             errorCode: NETWORK_ERROR_CODE,
-            message: '尚未配置云开发服务器地址：请在「宅写作：公众号中转」中填写后重试',
+            message: '尚未配置云开发服务器地址：请在项目根 .env 中配置 CLOUDBASE_ENV_ID 后重试',
         }
     }
     try {

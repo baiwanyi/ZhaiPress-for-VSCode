@@ -1781,7 +1781,7 @@ IP 维度的封禁（软封、硬封、黑 / 白名单）见 5.2.7；本节只�
 | `src/modules/wechat/client.ts`（超时） | 对 `/v1/invoke` 的请求超时固定 65 秒；非 JSON 响应与超时统一降级为网络错误提示 |
 | 新增 `src/dashboard/wechat/layout/WechatDeviceBindDialog.tsx` | 输入配对码绑定设备；提交前展示隐私说明；展示当前设备、最后活跃与吊销入口 |
 | 新增 `src/modules/wechat/proxyInvoke.ts` | 统一业务调用封装：注入 `account` / `action`、附 `Authorization`、按 5.1.6 派生幂等键、解包 `ok` / `error`；业务 Service 只调它，不接触 HTTP 细节 |
-| 新增配置项 `zhai.cloudbase.envId` | 中转平台基址（如 `https://<env>.service.tcloudbase.com/wechat`）。**此前各章漏列此项**——没有它客户端无法定位平台，属实施阶段必须补的配置 |
+| 项目根 `.env` 的 `CLOUDBASE_ENV_ID` | 中转平台基址（如 `https://<env>.service.tcloudbase.com/wechat`）。**此前各章漏列此项**——没有它客户端无法定位平台，属实施阶段必须补的配置；该值由 `.env` 提供，不再设 VSCode 配置项 |
 
 **一次性切换，不留直连分支**：插件改为完全走中转，**不保留 `direct` 模式、不设传输开关**。理由有两条：`direct` 依赖本地 AppSecret，与目标 3 及决策 D3 直接冲突，双模式并存只是把密钥落地的窗口延长；且长期维护两条传输路径，任何一处行为差异都会变成新的排障成本。
 
