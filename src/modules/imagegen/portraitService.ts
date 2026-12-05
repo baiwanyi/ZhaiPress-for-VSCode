@@ -2,7 +2,7 @@
  * 角色与条目设定图读取：从媒体索引按「出处」查询，供人物卡、条目弹窗与列表封面回读。
  * 复用约定：查询走 @modules/media/mediaRepository，URL 转换由调用方注入；
  * 作品目录归一复用 common/projectPath，路径构造一律经 common/storagePath。
- * 关键约束：图片已全局化（images/{YYYYMM}/），归属靠 press_path + character_id / lore_id 界定，不再解析文件名；
+ * 关键约束：图片已全局化（imagegen/{YYYYMM}/），归属靠 press_path + character_id / lore_id 界定，不再解析文件名；
  * 出图、插入、复制与删除统一在媒体页完成，本服务只读不写；
  * 目录缺失、单张读取失败都不抛错——列表封面属于增强信息，不能因此让整页失败。
  */

@@ -1,5 +1,5 @@
 /**
- * 按提示词出图服务：接收前端拼装好的提示词与比例，经图像通道路由出图，落到存储根的 images/{YYYYMM}。
+ * 按提示词出图服务：接收前端拼装好的提示词与比例，经图像通道路由出图，落到存储根的 imagegen/{YYYYMM}。
  * 复用约定：通道入口复用 ./ai/imageProvider，作品级参数经 ./imageSettingsService，
  * 配额读写经 ../common/db/quotaRepository，路径拼接一律经 ../common/storagePath；
  * 落盘命名与目录由 @modules/media/mediaNaming 统一产出，元数据经注入的媒体写入器入库，本模块不直接读写 media.db；

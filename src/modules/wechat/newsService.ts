@@ -837,7 +837,7 @@ export class WechatNewsService {
             canSelectFiles: true,
             canSelectFolders: false,
             canSelectMany: false,
-            defaultUri: buildStorageUri(root, ['images']),
+            defaultUri: buildStorageUri(root, ['imagegen']),
             filters: { 图片: ['png', 'jpg', 'jpeg'] },
             openLabel: '设为封面',
             title: '选择封面图',

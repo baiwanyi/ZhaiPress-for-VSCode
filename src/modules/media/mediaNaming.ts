@@ -141,7 +141,7 @@ export function toDatedPath(baseDir: string, monthDir: string, id: string, exten
     return path.posix.join(baseDir, monthDir, `${id}.${extension.replace(/^\./u, '').toLowerCase()}`)
 }
 
-/** 媒体相对路径：images/{YYYYMM}/{id}.{ext} */
+/** 媒体相对路径：imagegen/{YYYYMM}/{id}.{ext} */
 export function toMediaPath(monthDir: string, id: string, extension: string): string {
     return toDatedPath(MEDIA_DIR, monthDir, id, extension)
 }

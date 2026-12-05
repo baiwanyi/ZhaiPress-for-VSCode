@@ -84,7 +84,7 @@ export function buildStockTarget(
 
 /**
  * 从存储根相对路径取年月。
- * 关键约束：必须落在 unsplash/{YYYYMM}/{文件} 三层内——媒体库的 images/ 路径同样有三层，
+ * 关键约束：必须落在 unsplash/{YYYYMM}/{文件} 三层内——媒体库的 imagegen/ 路径同样有三层，
  * 只校验层级不校验前缀会把别人的图算进本库。
  */
 export function readStockMonth(relPath: string): string | null {

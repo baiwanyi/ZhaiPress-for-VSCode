@@ -1,7 +1,7 @@
 /**
  * 常驻分区视图：文档不属于作品时承载 AI 对话、媒体、快照、校对、用量等跨模块分区。
  * 复用约定：对话复用 workflow/aichat 的 WorkflowAiChat（projectDir 即会话作用域），校对与用量分别复用
- * proofread、usage 的页面组件，媒体、在线图库与上传分别复用 workflow/media 的 WorkflowMedia / WorkflowStock /
+ * proofread、usage 的页面组件，媒体、在线图库与上传分别复用 workflow/media 的 WorkflowImagegen / WorkflowStock /
  * WorkflowUpload（前两者的插入都作用于当前编辑器光标处，上传只落盘不发正文）；
  * 快照按单文件时间线组织，篇章与公众号文章共用 press/snapshot 的单文件快照页。
  * 关键约束：对话按作用域目录隔离（微博取模块键、笔记取文档路径、作品取作品目录、公众号取批次目录），key 跟随作用域，
@@ -14,7 +14,7 @@ import { WEIBO_MODULE_KEY } from '@shared/types/workflow'
 import { Empty } from '@webview/blocks/Empty'
 import { WorkflowAiChat } from '@webview/workflow/aichat/WorkflowAiChat'
 import { WorkflowAnnotation } from '@webview/workflow/annotation/WorkflowAnnotation'
-import { WorkflowMedia } from '@webview/workflow/media/WorkflowMedia'
+import { WorkflowImagegen } from '@webview/workflow/media/WorkflowImagegen'
 import { WorkflowStock } from '@webview/workflow/media/WorkflowStock'
 import { WorkflowUpload } from '@webview/workflow/media/WorkflowUpload'
 import { SingleDocSnapshotPage } from '@webview/workflow/press/snapshot/SingleDocSnapshotPage'
@@ -53,7 +53,7 @@ export function WorkflowResidentSection({
     }
     // 媒体在非作品文档下同样是完整页面：既能插入当前文档，也能直接出图（落为通用素材）
     if (section === 'media') {
-        return <WorkflowMedia context={null} />
+        return <WorkflowImagegen context={null} />
     }
     // 在线图库是独立分区：搜索 Unsplash 后直接插到当前文档光标处，插入口径与媒体库一致
     if (section === 'stock') {

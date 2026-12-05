@@ -23,7 +23,7 @@ const ID_B = '20270101010101ABCD34'
 function itemOf(prompt: string): MediaItem {
     return {
         id: prompt === '第一张' ? ID_A : ID_B,
-        path: `images/202601/${prompt === '第一张' ? ID_A : ID_B}.png`,
+        path: `imagegen/202601/${prompt === '第一张' ? ID_A : ID_B}.png`,
         url: 'https://example.test/media.png',
         ext: 'png',
         byteSize: 1024,

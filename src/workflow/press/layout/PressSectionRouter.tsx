@@ -9,7 +9,7 @@
  */
 import { WorkflowAiChat } from '@webview/workflow/aichat/WorkflowAiChat'
 import type { WorkflowSection } from '@webview/workflow/layout/workflowSections'
-import { WorkflowMedia } from '@webview/workflow/media/WorkflowMedia'
+import { WorkflowImagegen } from '@webview/workflow/media/WorkflowImagegen'
 import { WorkflowStock } from '@webview/workflow/media/WorkflowStock'
 import { WorkflowUpload } from '@webview/workflow/media/WorkflowUpload'
 import { WorkflowProofread } from '@webview/workflow/proofread/WorkflowProofread'
@@ -93,7 +93,7 @@ export function PressSectionRouter({
     // 媒体分区是全库共享的页面，作品上下文只影响出图归属与「设为作品封面」，切作品即重建组件
     if (section === 'media') {
         return (
-            <WorkflowMedia
+            <WorkflowImagegen
                 key={dirPath}
                 context={{
                     dirPath,

@@ -46,7 +46,7 @@ const CHARACTER_NAME = '林清'
 function createMedia(overrides: Partial<MediaItem>): MediaItem {
     return {
         id: '20261025143000AB3XK9',
-        path: 'images/202610/20261025143000AB3XK9.png',
+        path: 'imagegen/202610/20261025143000AB3XK9.png',
         url: 'https://example.test/media.png',
         ext: 'png',
         byteSize: 1024,
@@ -75,7 +75,7 @@ function createMedia(overrides: Partial<MediaItem>): MediaItem {
 const PORTRAIT = createMedia({})
 const PHOTO = createMedia({
     id: '20261025143001QM7TZR',
-    path: 'images/202610/20261025143001QM7TZR.png',
+    path: 'imagegen/202610/20261025143001QM7TZR.png',
     url: 'https://example.test/photo.png',
     kind: 'unknown',
     origin: 'upload',

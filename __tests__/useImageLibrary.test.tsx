@@ -18,7 +18,7 @@ vi.mock('@webview/components/Toast', () => ({ toastError: toastErrorMock }))
 
 const ITEM: MediaItem = {
     id: '20260101010101ABCD12',
-    path: 'images/202601/20260101010101ABCD12.png',
+    path: 'imagegen/202601/20260101010101ABCD12.png',
     url: 'https://example.test/1.png',
     ext: 'png',
     byteSize: 1024,
@@ -117,7 +117,7 @@ describe('useImageLibrary', () => {
         const SECOND: MediaItem = {
             ...ITEM,
             id: '20260101010102EFGH34',
-            path: 'images/202601/20260101010102EFGH34.png',
+            path: 'imagegen/202601/20260101010102EFGH34.png',
         }
         requestMock.mockResolvedValueOnce(LIBRARY)
         const { result } = renderHook(() => useImageLibrary())

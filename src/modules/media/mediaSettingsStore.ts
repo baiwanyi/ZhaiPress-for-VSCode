@@ -1,5 +1,5 @@
 /**
- * 生图参数存储：每张图的出图参数按月目录聚合为 images/{YYYYMM}/settings.json，键为媒体 id。
+ * 生图参数存储：每张图的出图参数按月目录聚合为 imagegen/{YYYYMM}/settings.json，键为媒体 id。
  * 复用约定：路径一律经 common/storagePath 构造，年月目录由媒体相对路径推导，不另算时钟；
  * 记录收窄统一走 @shared/utils/mediaParameters，非法条目整条丢弃，本文件不再自行校验字段。
  * 关键约束：索引库不再保存 prompt / ratio / style / enhancedFrom 四项，本文件是唯一来源；
@@ -18,7 +18,7 @@ const SETTINGS_FILE = 'settings.json'
 /** 年月目录：6 位数字 */
 const MONTH_DIR_PATTERN = /^\d{6}$/u
 
-/** 由媒体相对路径取年月目录：images/{YYYYMM}/{文件}；形态不符返回 null */
+/** 由媒体相对路径取年月目录：imagegen/{YYYYMM}/{文件}；形态不符返回 null */
 export function toMonthDir(mediaPath: string): string | null {
     const segments = mediaPath.split('/')
     if (segments.length !== 3 || segments[0] !== MEDIA_DIR) {

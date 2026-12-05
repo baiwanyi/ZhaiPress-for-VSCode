@@ -637,10 +637,10 @@ if (zhaiRelative !== null) {
 | `src/workflow/media/hooks/useStockDownloaded.ts`（新） | 已下载列表、删除、局部插卡 |
 | `src/workflow/media/hooks/useStockInsert.ts`（新） | 插入、按 `reason` 分支提示、失败重试 |
 | `src/workflow/media/hooks/useStockStatus.ts`（新） | 密钥状态、配额、冷却倒计时、目标文档标题 |
-| `src/workflow/layout/WorkflowResidentSection.tsx` | 增 `section === 'stock'` 分支渲染 `WorkflowStock`；`media` 分支维持 `WorkflowMedia` 不变 |
+| `src/workflow/layout/WorkflowResidentSection.tsx` | 增 `section === 'stock'` 分支渲染 `WorkflowStock`；`media` 分支维持 `WorkflowImagegen` 不变 |
 | `src/workflow/press/layout/PressSectionRouter.tsx` | 增 `section === 'stock'` 分支——该路由的默认分支是 AI 对话，缺这行会在作品文档下点到在线图库却看到对话页 |
 
-> `WorkflowMedia` 无需改动：媒体分区保持原样，在线图库是并列的另一项分区。
+> `WorkflowImagegen` 无需改动：媒体分区保持原样，在线图库是并列的另一项分区。
 
 ### 10.3 测试
 

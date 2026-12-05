@@ -1,5 +1,5 @@
 /**
- * 媒体扫描：遍历 {root}/images/{YYYYMM}/ 得到磁盘真实清单，并与索引库对账。
+ * 媒体扫描：遍历 {root}/imagegen/{YYYYMM}/ 得到磁盘真实清单，并与索引库对账。
  * 复用约定：路径一律经 common/storagePath 构造，扩展名口径与 @shared/types/mediaPath 的 isMediaPath 同源；
  * 时间优先取文件名前 14 位（本地时间），解析失败回落文件 mtime，与列举排序口径一致。
  * 关键约束：目录缺失视为空而不是错误——首次使用、磁盘清理都属正常；

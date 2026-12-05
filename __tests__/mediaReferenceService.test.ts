@@ -18,7 +18,7 @@ const DIR_PATH = 'press/剑来'
 const PROJECT_DIR = path.join(STORAGE_ROOT, 'press', '剑来')
 const CHAPTERS_DIR = path.join(PROJECT_DIR, 'Chapters')
 const MEDIA_ID = '20261023214848E3G8VP'
-const MEDIA_PATH = `images/202610/${MEDIA_ID}.png`
+const MEDIA_PATH = `imagegen/202610/${MEDIA_ID}.png`
 
 let db: Database.Database
 
@@ -141,7 +141,7 @@ describe('正文图片引用解析', () => {
         })
 
         // 指针还指着一张已被移走的图：查不到媒体时应当解绑，而不是静默跳过
-        await rescanReferences(db, () => `images/202610/${'0'.repeat(16)}.png`, DIR_PATH)
+        await rescanReferences(db, () => `imagegen/202610/${'0'.repeat(16)}.png`, DIR_PATH)
 
         const rows = db.prepare("SELECT COUNT(*) AS total FROM media_usage WHERE ref_type = 'press_cover'").get()
         expect(rows).toMatchObject({ total: 0 })

@@ -21,7 +21,7 @@ import {
 function createMedia(overrides: Partial<MediaItem> = {}): MediaItem {
     return {
         id: '20261025143000AB3XK9',
-        path: 'images/202610/20261025143000AB3XK9.png',
+        path: 'imagegen/202610/20261025143000AB3XK9.png',
         url: 'https://example.test/media.png',
         ext: 'png',
         byteSize: 1024,

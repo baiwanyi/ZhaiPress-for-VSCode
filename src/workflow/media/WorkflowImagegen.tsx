@@ -1,6 +1,6 @@
 /**
- * 媒体页：作品与通用文档共用的唯一媒体入口，标题与筛选 + 按月分组网格 + 底部出图输入区。
- * 入口由工作流分区路由直接引用，文件名即组件名 WorkflowMedia，目录不提供 index 出口。
+ * 生图页：作品与通用文档共用的唯一出图入口，标题与筛选 + 按月分组网格 + 底部出图输入区。
+ * 入口由工作流分区路由直接引用，文件名即组件名 WorkflowImagegen，目录不提供 index 出口。
  * 复用约定：外壳取 @webview/components/AppPage，多选操作并进筛选行，强制重扫收进页头「更多操作」下拉菜单；
  * 列表走统一图片列表 ImageList，条目经 imageListAdapters 映射、年月分组取 hooks/mediaMonth，
  * 分批与筛选经 useImageFilters，图片动作用 useImageActions，关联刷新经 useMediaRescan。
@@ -54,7 +54,7 @@ export interface MediaContext {
     onChangeCharacter: (characterId: string, patch: { coverPortraitId: string | null }) => void
 }
 
-interface WorkflowMediaProps {
+interface WorkflowImagegenProps {
     /** 作品上下文：非作品文档下为 null，页面退回通用媒体库形态 */
     context: MediaContext | null
 }
@@ -83,7 +83,7 @@ const GALLERY_STATES: ImageListStates = {
     },
 }
 
-export function WorkflowMedia({ context }: WorkflowMediaProps): JSX.Element {
+export function WorkflowImagegen({ context }: WorkflowImagegenProps): JSX.Element {
     const activeDirPath = context?.dirPath ?? null
     const characters = context?.characters ?? EMPTY_CHARACTERS
     const setting = context?.setting ?? EMPTY_SETTING
