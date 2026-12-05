@@ -1,6 +1,6 @@
 /**
  * 在线图库契约：Unsplash 搜索结果、本地已下载条目与 stock/* 协议的出入参模型。
- * 复用约定：图片落 {存储根}/images/unsplash/{YYYYMM}/{photoId}.{ext}，浏览流列表缓存仍落 {存储根}/unsplash.json；
+ * 复用约定：图片落 {存储根}/images/unsplash/{YYYYMM}/{photoId}.{ext}，浏览流列表缓存落 {存储根}/cache/unsplash.json；
  * 条目 id 即文件名主干，scope 四值复用 @shared/types/media 的 MediaScope，年月收窄复用 isMediaMonth。
  * 关键约束：photoId 只允许 [A-Za-z0-9_-]，直接充当文件名，不做二次清洗；
  * thumbUrl 必须是宿主签发的本地地址，前端永不接触 unsplash.com 域名；

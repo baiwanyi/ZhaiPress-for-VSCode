@@ -1,12 +1,13 @@
 /**
- * 在线图库列表缓存：浏览流与各话题流按「页」把照片元数据落到 {存储根}/unsplash.json，跨会话复用并按 8 小时过期。
- * 复用约定：路径拼接走 common/storagePath 的 buildStorageUri，条目结构沿用 ./cache 的 CachedStockPhoto，
+ * 在线图库列表缓存：浏览流与各话题流按「页」把照片元数据落到 {存储根}/cache/unsplash.json，跨会话复用并按 8 小时过期。
+ * 复用约定：路径拼接走 common/storagePath 的 buildStorageUri，目录名取 common/config 的 STORAGE_CACHE_DIR，条目结构沿用 ./cache 的 CachedStockPhoto，
  * 有效期、页数与条目上限统一由 ./constants 给出，服务层只经由本模块读写文件。
  * 关键约束：只缓存实际加载过的页——首页进来只抓第 1 页，滚动续载时才抓下一页，两处口径完全一致；
  * 文件内容按不可信输入处理（id、尺寸与下载地址逐项校验，只放行 https 的 Unsplash 主机），非法条目丢弃；
  * 写入先落 .part 再 rename，且所有读改写排队执行，避免两个页面先后落盘互相覆盖。
  */
 import * as vscode from 'vscode'
+import { STORAGE_CACHE_DIR } from '@modules/common/config'
 import { buildStorageUri } from '@modules/common/storagePath'
 import { isStockOrderBy, isStockOrientation, isStockPhotoId, isStockTopicId } from '@shared/types/stock'
 import type { StockOrderBy, StockOrientation } from '@shared/types/stock'
@@ -58,9 +59,9 @@ function emptyCache(): StockListCacheFile {
     return { version: CACHE_VERSION, lists: {} }
 }
 
-/** 缓存文件 Uri：{存储根}/unsplash.json */
+/** 缓存文件 Uri：{存储根}/cache/unsplash.json */
 function resolveCacheUri(root: vscode.Uri): vscode.Uri {
-    return buildStorageUri(root, [STOCK_LIST_CACHE_FILE])
+    return buildStorageUri(root, [STORAGE_CACHE_DIR, STOCK_LIST_CACHE_FILE])
 }
 
 /** 列表标识：话题直接用自己的 slug；推荐流把方向与排序并进键，避免三组筛选互相覆盖 */

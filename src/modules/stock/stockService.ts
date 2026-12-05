@@ -4,7 +4,7 @@
  * 本地库读写走 ./stockLibraryService，密钥存取走 common/secrets（SecretStorage），
  * 路径拼接走 common/storagePath，正文写入与媒体库同一套口径。
  * 关键约束：前端只传 photoId，下载地址与保存目录一律在宿主解析；命中本地库时全程不发网络、不耗配额；
- * 浏览流与话题流以 {存储根}/unsplash.json 为准，但只缓存实际加载过的页：首页进来只抓第 1 页，
+ * 浏览流与话题流以 {存储根}/cache/unsplash.json 为准，但只缓存实际加载过的页：首页进来只抓第 1 页，
  * 滚动续载时才抓下一页，两者共用同一套按页 8 小时过期与回源规则；
  * 同一列表同一页的并发请求合并为一次（定时器、刷新按钮与首屏不会各抓一遍）；
  * 插入可按上游原生档位（raw / full / regular / small）下载，未指定档位时用配置宽度取 raw 入口；
@@ -225,7 +225,7 @@ export class StockService {
     }
 
     /**
-     * 搜索入口：关键词走远端分页（不落盘），浏览流与话题流按页走 {存储根}/unsplash.json 缓存。
+     * 搜索入口：关键词走远端分页（不落盘），浏览流与话题流按页走 {存储根}/cache/unsplash.json 缓存。
      * @param toWebviewUri 把磁盘 Uri 转成 webview 可访问 URL 的转换器
      */
     public async search(payload: unknown, toWebviewUri: (uri: vscode.Uri) => string): Promise<StockSearchResult> {
