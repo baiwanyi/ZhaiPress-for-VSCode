@@ -1,5 +1,6 @@
 {
     "editor.formatOnSave": true,
     "editor.defaultFormatter": "esbenp.prettier-vscode",
+    "zhai.storage.rootPath": "D:/OneDrive/press",
     "zhai.prompt.rootPath": "E:/Projects/zhaipress-for-vscode/resources/prompt"
 }
