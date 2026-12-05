@@ -242,7 +242,7 @@
                         "scope": "machine-overridable",
                         "pattern": "^(?:[a-zA-Z]:[\\\\/]|\\\\\\\\[^\\\\/]+[\\\\/]|/)",
                         "patternErrorMessage": "须填写本地绝对路径，如 D:\\路径、D:/路径、\\\\server\\share，或以 / 开头的 POSIX 路径",
-                        "markdownDescription": "文档保存目录（留空则使用用户主目录下的 `.zhai`），其下划分 `notes/`、`press/`、`reader/` 模块目录。须填写本地绝对路径，盘符写法 `D:\\路径` 或 `D:/路径` 均可"
+                        "markdownDescription": "文档保存目录（留空则使用用户主目录下的 `.zhai`），其下划分 `notes/`（笔记）、`press/`（作品）、`wechat/`（公众号）、`weibo/`（微博）模块目录。须填写本地绝对路径，盘符写法 `D:\\路径` 或 `D:/路径` 均可；改动后重新打开视图即可生效"
                     },
                     "zhai.index.exclude": {
                         "type": "array",

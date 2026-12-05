@@ -31,7 +31,8 @@ export function useContentFollow(options: ContentFollowOptions): void {
 
     /**
      * 归属回落：笔记或未保存的 untitled 等索引外文档回概览首页——
-     * 仪表盘只有概览、作品与公众号三类页面，停在作品详情看笔记等于没切换。
+     * 作品、公众号与微博页由各自入口进入，停在作品详情看笔记等于没切换；
+     * 微博写作页不参与归属回落，用户在该页新建或打开微博文档时不应被弹回首页。
      */
     useEffect(() => {
         const previous = lastScopeRef.current

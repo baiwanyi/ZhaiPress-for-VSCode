@@ -25,6 +25,10 @@ describe('parseRoute', () => {
         expect(parseRoute('#/wechat')).toEqual({ name: 'wechat' })
     })
 
+    it('识别微博写作列表页', () => {
+        expect(parseRoute('#/weibo')).toEqual({ name: 'weibo' })
+    })
+
     it('未登记路径与多余层级回落首页', () => {
         expect(parseRoute('#/unknown')).toEqual({ name: 'home' })
         expect(parseRoute('#/press/a/b')).toEqual({ name: 'home' })
@@ -46,10 +50,11 @@ describe('readDashboardScope', () => {
         expect(readDashboardScope('notes/202611/随手记.md', 'press/剑来', true)).toBe('press')
     })
 
-    it('按文档一级目录判定笔记与公众号归属', () => {
+    it('按文档一级目录判定笔记、公众号与微博归属', () => {
         expect(readDashboardScope('notes/202611/随手记.md', null, true)).toBe('note')
         expect(readDashboardScope('wechat/wx1234567890/post/202611021530/a.md', null, true)).toBe('wechat')
         expect(readDashboardScope('press/剑来/Chapters/01-开局.md', null, true)).toBe('press')
+        expect(readDashboardScope('weibo/未命名微博 1.md', null, true)).toBe('weibo')
     })
 
     it('焦点不在编辑器时无从判定，索引外文档视为无归属', () => {
@@ -75,6 +80,12 @@ describe('shouldFallbackToHome', () => {
         expect(shouldFallbackToHome('wechat', 'note', 'press')).toBe(false)
     })
 
+    it('微博归属与微博页不参与归属回落', () => {
+        expect(shouldFallbackToHome('weibo', 'note', 'press')).toBe(false)
+        expect(shouldFallbackToHome(null, undefined, 'weibo')).toBe(false)
+        expect(shouldFallbackToHome('note', 'weibo', 'weibo')).toBe(false)
+    })
+
     it('无从判定（焦点不在编辑器）时保持当前页', () => {
         expect(shouldFallbackToHome(undefined, 'press', 'pressProject')).toBe(false)
     })
@@ -90,5 +101,6 @@ describe('toHash', () => {
             dirPath: 'press/剑来',
         })
         expect(toHash({ name: 'wechat' })).toBe('#/wechat')
+        expect(toHash({ name: 'weibo' })).toBe('#/weibo')
     })
 })

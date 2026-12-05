@@ -12,7 +12,7 @@
  */
 import { useCallback, useMemo } from 'react'
 import { AppContent, AppFooter, AppHeader, AppPage } from '@webview/components/AppPage'
-import { createPressRoute, createTrashRoute, createWechatRoute } from './core/routing'
+import { createPressRoute, createTrashRoute, createWechatRoute, createWeiboRoute } from './core/routing'
 import { useActiveNote } from './hooks/useActiveNote'
 import { useDashboardActions } from './hooks/useDashboardActions'
 import { useDashboardNoteActions } from './hooks/useDashboardNoteActions'
@@ -128,7 +128,7 @@ export function Dashboard({ onNavigate }: DashboardProps): JSX.Element {
                 <DashboardHeaderEntries
                     onOpenWriting={() => onNavigate(createPressRoute())}
                     onOpenPress={() => onNavigate(createWechatRoute())}
-                    onOpenWeibo={() => void actions.openWeibo()}
+                    onOpenWeibo={() => onNavigate(createWeiboRoute())}
                 />
             </AppHeader>
 

@@ -1,5 +1,5 @@
 /**
- * 仪表盘路由分派：按页内路由渲染概览首页、作品列表与详情、公众号图文列表与指定账号图文页、回收站。
+ * 仪表盘路由分派：按页内路由渲染概览首页、作品列表与详情、公众号图文列表与指定账号图文页、微博写作列表、回收站。
  * 复用 ../core/routing 的路由工厂构造子页面回调，子页面只接收导航回调，不自行读写 hash。
  * 关键约束：`#/wechat` 直接落到图文列表（不再先进账号列表），未选账号时由页面给空态与添加账号入口；
  * 作品详情以 dirPath 作 key，切换作品即重挂载，
@@ -15,6 +15,7 @@ import { DashboardPress } from '../press/DashboardPress'
 import { DashboardPressProject } from '../press/DashboardPressProject'
 import { DashboardTrash } from '../trash/DashboardTrash'
 import { DashboardWechat } from '../wechat/DashboardWechat'
+import { DashboardWeibo } from '../weibo/DashboardWeibo'
 
 interface DashboardRouteSwitchProps {
     route: DashboardRoute
@@ -46,6 +47,8 @@ export function DashboardRouteSwitch({ route, onNavigate }: DashboardRouteSwitch
                     }}
                 />
             )
+        case 'weibo':
+            return <DashboardWeibo />
         default:
             return <Dashboard onNavigate={onNavigate} />
     }

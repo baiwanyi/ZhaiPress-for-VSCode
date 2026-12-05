@@ -2,7 +2,8 @@
  * 仪表盘 Webview 面板（宿主侧）：加载 React 构建产物，路由 Webview 请求到统计聚合、笔记创建/打开/删除、置顶设置、
  * 工作流页跳转、待办清单读写、写作管理（作品列表、作品详情、新建作品与章节、卷的重命名与删除、
  * 章节的删除与跨卷移动、整部作品删除）聚合与创建、公众号账号的列表与增删改鉴权、
- * 媒体库、在线图库与上传清单的列举（公众号封面选图）、微博编辑区面板的打开，以及宿主命令。
+ * 媒体库、在线图库与上传清单的列举（公众号封面选图）、微博编辑区面板的打开、
+ * 微博写作文档的列举、创建与打开，以及宿主命令。
  * 协议：仅接受带 reqId 的 request 消息（shared/types/messages），响应按 reqId 匹配回传；
  * 另经 state 消息主动广播：note 通道给活跃笔记（列表回填选中态），index 通道给索引状态（列表随编辑收敛），
  * todo 通道给待办清单的外部改动（卡片收到即重读）；
@@ -66,6 +67,7 @@ import type { WechatRoutes } from '@modules/wechat/wechatRoutes'
 import { WECHAT_DOCUMENT_METHODS } from '@modules/wechat/wechatRoutes'
 import { openWeiboPanel } from '@modules/weibo'
 import type { WeiboEnhancePrompt, WeiboPostActions } from '@modules/weibo'
+import { createWeiboDoc, listWeiboDocs, openWeiboDoc } from '@modules/weibo/app/weiboDocumentService'
 import { readOrderPrefix, toDisplayName } from '@shared/markdown/format/project'
 import type { DashboardStats } from '@shared/types/dashboard'
 import type { HostToWebviewMessage } from '@shared/types/messages'
@@ -142,6 +144,8 @@ import { isTrashClearRequest, isTrashPurgeRequest, isTrashRestoreRequest } from 
 import type { WechatCoverPreviewResult, WechatStateEvent } from '@shared/types/wechat'
 import { isWechatNewsDocPath, isWechatCoverPreviewRequest } from '@shared/types/wechat'
 import { WECHAT_METHODS } from '@shared/types/wechatMethods'
+import type { OpenWeiboDocResult } from '@shared/types/weiboDoc'
+import { isOpenWeiboDocRequest, WEIBO_DOC_METHODS } from '@shared/types/weiboDoc'
 import type { OpenWorkflowResult } from '@shared/types/workflow'
 import { isOpenWorkflowRequest } from '@shared/types/workflow'
 import { resolvePromptRoot, resolveStorageRoot } from './config'
@@ -463,6 +467,15 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
             }
             case 'weibo/open': {
                 return this.openWeibo()
+            }
+            case WEIBO_DOC_METHODS.list: {
+                return listWeiboDocs()
+            }
+            case WEIBO_DOC_METHODS.create: {
+                return createWeiboDoc()
+            }
+            case WEIBO_DOC_METHODS.open: {
+                return this.openWeiboDoc(payload)
             }
             case 'workflow/open': {
                 return this.openWorkflow(payload)
@@ -938,6 +951,17 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
             this.mediaRoutes ?? undefined,
             this.stockRoutes ?? undefined,
         )
+        return { opened: true }
+    }
+
+    /**
+     * 打开微博写作文档：入参先收窄形状，再由文档服务校验 weibo/ 单段归属后打开编辑器。
+     */
+    private async openWeiboDoc(payload: unknown): Promise<OpenWeiboDocResult> {
+        if (!isOpenWeiboDocRequest(payload)) {
+            throw new Error('weiboDoc/open 参数非法：path 须为非空字符串')
+        }
+        await openWeiboDoc(payload.path)
         return { opened: true }
     }
 

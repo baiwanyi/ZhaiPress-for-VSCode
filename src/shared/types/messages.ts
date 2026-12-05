@@ -5,6 +5,7 @@
 import type { AiPermissionRequest, AiStep } from './aiChat'
 import type { CloudbaseDeviceMethodName } from './cloudbaseDeviceMethods'
 import type { WechatMethodName } from './wechatMethods'
+import type { WeiboDocMethodName } from './weiboDoc'
 import type { WeiboMethodName } from './weiboMethods'
 
 export interface RequestMessage {
@@ -393,6 +394,7 @@ export type HostMethodName =
     | 'upload/reveal'
     | CloudbaseDeviceMethodName
     | WechatMethodName
+    | WeiboDocMethodName
     | WeiboMethodName
     | 'workflow/open'
     | 'workflow/reset'
