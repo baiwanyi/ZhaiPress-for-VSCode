@@ -11,12 +11,12 @@ import type { WeiboDocItem } from '@shared/types/weiboDoc'
 import { formatDateTime } from '@shared/utils/format'
 import type { JSX } from 'react'
 
-interface WeiboCardProps {
+interface WeiboListCardProps {
     item: WeiboDocItem
     onOpen: () => void
 }
 
-export function WeiboCard({ item, onOpen }: WeiboCardProps): JSX.Element {
+export function WeiboListCard({ item, onOpen }: WeiboListCardProps): JSX.Element {
     return (
         <Card size="sm" className="cursor-pointer" onClick={onOpen}>
             <CardHeader className="min-h-8 items-center px-3">
