@@ -10,7 +10,7 @@
 'use client'
 
 import { cn } from 'cn'
-import { ChevronRight } from 'lucide-react'
+import { ChevronRight, ListTodo } from 'lucide-react'
 import { useCallback, useRef, useState } from 'react'
 import { Card, CardContent } from '@components/ui/card'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@components/ui/collapsible'
@@ -124,6 +124,7 @@ export function DashboardTodo(): JSX.Element {
                             {status !== 'loading' && lists.length > 0 && items.length === 0 ? (
                                 <Empty
                                     description="这份清单还没有待办，下方输入后回车即可添加"
+                                    icon={ListTodo}
                                     className="border px-3 py-4"
                                 />
                             ) : null}
