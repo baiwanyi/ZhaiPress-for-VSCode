@@ -85,8 +85,9 @@ describe('图文请求收窄', () => {
         expect(isWechatNewsRequest({})).toBe(false)
     })
 
-    it('新建图文只认归属账号', () => {
+    it('新建图文认归属账号，空串表示无账号本地草稿', () => {
         expect(isWechatNewsCreateRequest({ accountId: ACCOUNT_ID })).toBe(true)
+        expect(isWechatNewsCreateRequest({ accountId: '' })).toBe(true)
         expect(isWechatNewsCreateRequest({})).toBe(false)
         expect(isWechatNewsCreateRequest({ accountId: 'ACC-1' })).toBe(false)
     })

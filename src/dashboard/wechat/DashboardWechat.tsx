@@ -7,11 +7,10 @@
  * 关键约束：本页只做数据装配与布局，不承载筛选状态，也不拼装展示文案（口径在 wechat/utils）；
  * 这里管理的是本地草稿图文：上传到素材库后由素材库群发，本页因此不发起群发动作；
  * 工作流区的公众号感知只在本页成立：进入页面时同步模块并补齐宿主当前账号，菜单项因此归属到该公众号；
- * 本页从宿主已选账号定位，账号切换在工作流账号管理页完成；
+ * 本页从宿主已选账号定位，无账号时以空串建本地草稿图文，账号切换在工作流账号管理页完成；
  * 新建图文、添加文章与导入都不弹表单，宿主直接建目录/文件并打开编辑器；
- * 账号不存在（被删除）与图文列表读取失败都要给出可执行出口，不渲染空白页。
+ * 图文列表读取失败给出重试出口，不渲染空白页。
  */
-import { Send } from 'lucide-react'
 import { useCallback, useEffect, useMemo } from 'react'
 import { Spinner } from '@components/ui/spinner'
 import type { WechatArticleSummary, WechatNewsSummary } from '@shared/types/wechat'
@@ -35,12 +34,7 @@ import { readDefaultArticleAuthor } from './utils'
 import type { WechatNewsCardActions } from './layout/WechatNewsCard'
 import type { JSX } from 'react'
 
-interface DashboardWechatProps {
-    /** 添加账号：跳转工作流「账号管理」分区 */
-    onAddAccount: () => void
-}
-
-export function DashboardWechat({ onAddAccount }: DashboardWechatProps): JSX.Element {
+export function DashboardWechat(): JSX.Element {
     // 直接落到图文页（刷新、深链）时同样需要同步模块，否则侧栏不会出现公众号分区
     useWechatModuleSync()
     const { accounts, selectedId, selectAccount } = useWechatAccounts()
@@ -158,20 +152,6 @@ export function DashboardWechat({ onAddAccount }: DashboardWechatProps): JSX.Ele
             <Empty title="无法读取本地公众号文档列表" description={newsError ?? '请稍后重试'}>
                 <Button variant="outline" onClick={() => void reloadNews()}>
                     重试
-                </Button>
-            </Empty>
-        )
-    }
-
-    if (account === null) {
-        return (
-            <Empty
-                title="还没有公众号账号"
-                description="添加账号并填写账号别名后会同步至云开发服务器，随后就能在这里新建图文。"
-                icon={Send}
-            >
-                <Button variant="primary" onClick={onAddAccount}>
-                    添加账号
                 </Button>
             </Empty>
         )

@@ -1,7 +1,7 @@
 /**
- * 本地草稿图文数据：按账号拉取图文快照，并提供新建/删除图文、新建/导入/删除文章与上传素材库等动作。
+ * 本地草稿图文数据：拉取不限账号的图文快照，并提供新建/删除图文、新建/导入/删除文章与上传素材库等动作。
  * 复用约定：请求走 shared/utils/bridge，错误与提示走 shared/utils/error，图文展示口径取 wechat/utils。
- * 关键约束：账号切换由页面重新挂载 hook 承担（accountId 变化即重拉），本层不监听路由；
+ * 关键约束：列表是模块级草稿池、与账号无关；accountId 仅用于新建图文归属，空串表示无账号本地草稿；
  * 重拉只接受最后一次发起的回包，避免写操作与广播触发的并发刷新把新快照覆盖成旧值；
  * 正文不再经本层读写——新建与导入由宿主落成图文目录里的文件并打开编辑器，元信息在工作流面板设置；
  * 导入返回 imported: false 表示用户取消选择，静默结束、不弹提示；
@@ -130,15 +130,11 @@ export function useWechatNews(accountId: string): WechatNewsState {
 
     const { isMutating, run } = useWechatMutation(reload)
 
-    /** 新建图文：宿主建好目录并打开第一篇，成功后重拉并返回图文摘要 */
+    /** 新建图文：宿主建好目录并打开第一篇，成功后重拉并返回图文摘要；无账号时建本地草稿图文 */
     const createNews = useCallback(
         async (): Promise<WechatNewsSummary | null> => {
             const created = await run({
                 execute: () => {
-                    // 新建图文必须落到具体账号：列表是全局草稿池，但归属仍按当前公众号
-                    if (accountId.length === 0) {
-                        throw new Error('请先在工作流的账号管理里选择公众号，再新建图文')
-                    }
                     const payload: WechatNewsCreateRequest = { accountId }
                     return request<WechatNewsCreateResult>(WECHAT_METHODS.newsCreate, payload)
                 },

@@ -30,7 +30,8 @@ import { FILTER_OPTIONS, readNewsFilter, readNewsSort, SORT_OPTIONS } from '../c
 const FILTER_MENU_LABEL = '筛选'
 
 interface WechatPostHeaderProps {
-    account: WechatAccountSummary
+    /** 当前账号：null 表示无账号的本地草稿图文 */
+    account: WechatAccountSummary | null
     /** 搜索关键词：按图文标题与文章标题本地过滤 */
     keyword: string
     filter: NewsFilter
@@ -59,7 +60,7 @@ export function WechatPostHeader({
 
     return (
         <AppHeader align="start">
-            <AppTitle tooltip={account.name}>{account.name}</AppTitle>
+            <AppTitle tooltip={account?.name ?? '本地草稿'}>{account?.name ?? '本地草稿'}</AppTitle>
             <DashboardBackAction kind="home" />
             <AppAction>
                 <Button size="icon" tooltip="添加图文" disabled={isCreateDisabled} onClick={onCreate}>

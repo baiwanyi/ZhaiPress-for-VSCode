@@ -359,13 +359,16 @@ export class WechatNewsService {
 
     /**
      * 新建空图文：图文自身不存标题，只按当前时分建好目录并落第 1 个文章位。
+     * 复用约定：accountId 为空串时建无账号的本地草稿图文，归属以空串落库；有账号时才校验账号与 AppID。
      * 关键约束：目录先落盘再写库，建目录失败时不会留下一个「有图文但没有目录」的空壳；
-     * 账号还没有 AppID（只填了账号设置、没配密钥）时拒绝建图文——目录名就是 AppID，缺了无法定位。
+     * 无账号图文只能本地编辑，发布链路仍按 account_id 找账号，空串取不到账号会被拒。
      */
     public async create(request: WechatNewsCreateRequest): Promise<WechatNewsCreateResult> {
-        const account = this.requireAccount(request.accountId)
-        if (account.app_id.length === 0) {
-            throw new Error('该账号还没有账号别名（AppID），请先在「账号别名」里填写并同步')
+        if (request.accountId.length > 0) {
+            const account = this.requireAccount(request.accountId)
+            if (account.app_id.length === 0) {
+                throw new Error('该账号还没有账号别名（AppID），请先在「账号别名」里填写并同步')
+            }
         }
         const now = new Date()
         const id = `iss-${randomUUID().replace(/-/g, '').slice(0, 10)}`

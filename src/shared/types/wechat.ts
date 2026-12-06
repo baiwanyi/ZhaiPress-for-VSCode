@@ -561,7 +561,10 @@ export function isWechatNewsRemoveBatchRequest(payload: unknown): payload is Wec
     return ids.every((item) => isWechatNewsId(item))
 }
 
-/** wechat/news/create 请求：图文没有标题，只需指定归属账号 */
+/**
+ * wechat/news/create 请求：图文没有标题，只需指定归属账号。
+ * accountId 为空串表示无账号的本地草稿图文（可编辑，但不能上传平台）。
+ */
 export interface WechatNewsCreateRequest {
     accountId: string
 }
@@ -772,12 +775,13 @@ export function isWechatNewsRequest(payload: unknown): payload is WechatNewsRequ
     return accountId === null || isWechatAccountId(accountId)
 }
 
-/** 判断是否为新建图文请求：只认归属账号 */
+/** 判断是否为新建图文请求：合法账号 id 或空串（无账号本地草稿） */
 export function isWechatNewsCreateRequest(payload: unknown): payload is WechatNewsCreateRequest {
     if (!isObjectLike(payload)) {
         return false
     }
-    return isWechatAccountId((payload as { accountId?: unknown }).accountId)
+    const { accountId } = payload as { accountId?: unknown }
+    return accountId === '' || isWechatAccountId(accountId)
 }
 
 /** 判断是否为图文详情请求 */
