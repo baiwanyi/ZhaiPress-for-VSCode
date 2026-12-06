@@ -5,6 +5,7 @@
  * 关键约束：payload 来自 Webview，逐字段收窄后才进查询，非法值一律按「不限」处理而不是抛错；
  * 跳转前必须校验文件存在——文档已删除给 missing-file，定位失效给 orphaned，都不打开空白编辑器。
  */
+import * as path from 'node:path'
 import * as vscode from 'vscode'
 import { buildStorageUri, isPathExisting, toSafeSegments, toStorageRelativePath } from '@modules/common/storagePath'
 import type {
@@ -157,8 +158,11 @@ export class AnnotationRoutes {
         }
         let uri: vscode.Uri
         try {
-            const relativePath = toStorageRelativePath(record.docPath, '标注')
-            uri = buildStorageUri(this.deps.root(), toSafeSegments(relativePath, '标注'))
+            // 根外文档的 docPath 是 fsPath 形态的绝对路径（e:/...），不认 Uri.path 的前导斜杠；
+            // 先按绝对路径直接还原，只有根内相对路径才走存储根拼装。
+            uri = path.isAbsolute(record.docPath)
+                ? vscode.Uri.file(record.docPath)
+                : buildStorageUri(this.deps.root(), toSafeSegments(toStorageRelativePath(record.docPath, '标注'), '标注'))
         } catch {
             this.invalidateDoc(record.docPath)
             return { revealed: false, reason: 'missing-file' }

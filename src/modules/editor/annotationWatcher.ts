@@ -6,15 +6,15 @@
  */
 import * as vscode from 'vscode'
 import { logger } from '@modules/common/logger'
-import { toStorageDocPath } from '@modules/common/storagePath'
+import { toStorageFsPath } from '@modules/common/storagePath'
 import { relocateDocumentAnnotations } from './annotationAnchors'
 import { markDocOrphaned, renameAnnotationDoc } from './annotationRepository'
 import { readEditorSnapshot } from './editorDocService'
 import type { AnnotationDatabase } from './db/connection'
 
-/** 相对路径：与编辑区写入标注、总览页跳转共用同一口径（存储根相对路径） */
+/** 文档路径：与编辑区写入标注、总览页跳转共用同一口径（根内相对、根外绝对） */
 function toDocPath(uri: vscode.Uri): string {
-    return toStorageDocPath(uri)
+    return toStorageFsPath(uri)
 }
 
 function describeError(error: unknown): string {
