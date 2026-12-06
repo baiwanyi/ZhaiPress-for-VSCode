@@ -15,6 +15,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import * as vscode from 'vscode'
+import { getCloudbaseStatus } from '@modules/cloudbase/cloudbaseInfoClient'
 import { getZhaiConfig, resolvePromptRoot, resolveStorageRoot } from '@modules/common/config'
 import { logger } from '@modules/common/logger'
 import { dispatchByPrefix } from '@modules/common/routeDispatcher'
@@ -415,6 +416,9 @@ export class AiChatViewProvider implements vscode.WebviewViewProvider, vscode.Di
             }
             case 'ai/selectEffort': {
                 return this.selectEffort(payload)
+            }
+            case 'cloudbase/status': {
+                return getCloudbaseStatus()
             }
             case 'workflow/state': {
                 return this.workflowRouter.getContext()

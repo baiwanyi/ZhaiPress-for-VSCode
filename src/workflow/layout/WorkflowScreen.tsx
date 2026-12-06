@@ -6,6 +6,7 @@
  * 内容归属变化导致当前分区不可用时，渲染期回落到 AI 对话而不改写 state，切回原归属仍能回到上次分区；
  * 宿主视图请求在本层对齐，不沉到子页面；归档文档只切分区，切换文档归属由宿主事实驱动，
  * 归属切换后当前分区在新归属下仍可用则保留，不可用才落回 AI 对话；
+ * 云开发未配置或配置未确认时公众号六项专属入口不显示（导航 scope 降级为 null），内容区仍按原归属渲染；
  * 工作流区只服务 Markdown：宿主事实 isMarkdown 为假时整块不可用，只给一张居中的空白页（产品 logo）——
  * 导航、内容与任何提示文案都不渲染，避免非 md 文件被工作流区接管时露出多余说明；
  * 该判定只看宿主下发的字段，本层不按路径自行推断；
@@ -17,6 +18,7 @@
 import { useCallback, useState } from 'react'
 import { Empty } from '@webview/blocks/Empty'
 import { AppToaster } from '@webview/components/AppToaster'
+import { useCloudbaseConfigured } from '@webview/hooks/useCloudbaseConfigured'
 import { useHostToast } from '@webview/hooks/useHostToast'
 import { readAvailableSections, readContentScope, readScopeDir } from './contentScope'
 import { WorkflowNav } from './WorkflowNav'
@@ -33,9 +35,12 @@ const DEFAULT_SECTION: WorkflowSection = 'chat'
 
 export function WorkflowScreen(): JSX.Element {
     const { context, viewRequest, isReady } = useWorkflowRouting()
+    const isCloudbaseConfigured = useCloudbaseConfigured()
     const [activeSection, setActiveSection] = useState<WorkflowSection>(DEFAULT_SECTION)
     const [appliedViewSeq, setAppliedViewSeq] = useState<number | null>(null)
     const scope = readContentScope(context)
+    /** 云开发未配置或未确认时，公众号六项专属入口从导航收起；内容区仍按原归属渲染 */
+    const navScope = scope === 'wechat' && isCloudbaseConfigured !== true ? null : scope
     const [appliedScope, setAppliedScope] = useState(scope)
     useHostToast()
 
@@ -106,7 +111,7 @@ export function WorkflowScreen(): JSX.Element {
                         />
                     )}
                 </div>
-                <WorkflowNav activeSection={section} scope={scope} onSelect={handleSelectSection} />
+                <WorkflowNav activeSection={section} scope={navScope} onSelect={handleSelectSection} />
             </div>
         )
     }
