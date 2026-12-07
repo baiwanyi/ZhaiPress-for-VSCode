@@ -15,7 +15,7 @@ import { assembleEditorLayer } from './activation/editorLayer'
 import { registerLifecycleHooks } from './activation/lifecycle'
 import { assembleWechatLayer } from './activation/wechatLayer'
 import { AiChatViewProvider } from './modules/ai/aiChatProvider'
-import { addQuoteToChat } from './modules/ai/commands'
+import { addDocumentToChat, addQuoteToChat } from './modules/ai/commands'
 import { WorkflowRouter } from './modules/ai/workflowRouter'
 import { registerEnableCloudbaseCommand } from './modules/cloudbase/enableCommand'
 import { registerCommands } from './modules/common/commands'
@@ -520,6 +520,8 @@ async function activateExtension(context: vscode.ExtensionContext): Promise<Zhai
         uploadRoutes,
         // 块菜单「添加到 AI 对话」：块区间换算行号、上下文写入与切到对话分区都复用 AI 层现成实现
         (document, quote, blockRange) => addQuoteToChat(ai.chat, workflowRouter, document, quote, blockRange),
+        // 顶部「添加到 AI 对话」：整篇引用与上限校验走 AI 层另一入口，共用同一套会话与去向
+        (document) => addDocumentToChat(ai.chat, workflowRouter, document),
     )
     // 活跃文档事实源：文本与富文本切换统一由此广播，工作流路由与插入目标不再直读 activeTextEditor
     trackActiveDocument(context.subscriptions)

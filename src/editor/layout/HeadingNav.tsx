@@ -2,8 +2,9 @@
  * 右侧标题导航：常驻一列细横线表示标题层级（层级越深线越短），悬停展开标题列表，点击跳到对应标题；
  * 仅渲染二至四级标题，一级与五六级标题不进入导航。
  * 复用约定：大纲由 useHeadingOutline 提供，组件只负责渲染与回调；条目用 @webview/components/Button。
- * 关键约束：必须挂在 .zhai-editor 下（position: relative）而不是滚动区里，否则会随正文滚走；
- * 导航贴右上角摆放（顶部对齐），标题多时超出的部分裁掉，不挤压正文区域；
+ * 关键约束：定位由外层 EditorSideTools 容器统一接管，本组件只渲染细线与展开面板，不再自己 absolute；
+ * 导航在容器中排在文档动作按钮组下方，展开面板从自身顶部向左展开，不覆盖上方按钮；
+ * 标题多时超出的部分裁掉，不挤压正文区域；
  * 展开收起交给 group-hover，不引入开合状态——滚走或点击空白处自然收起，不会与选区浮层抢焦点；
  * 展开面板覆盖在细线上（右对齐）并自右向左渐入，保证鼠标从细线移入面板时 hover 不中断。
  */
@@ -41,7 +42,7 @@ export function HeadingNav({ items, onSelect }: HeadingNavProps): JSX.Element | 
     const barItems = navItems.slice(0, VISIBLE_BAR_COUNT)
 
     return (
-        <div className="group absolute right-4 top-4 z-10">
+        <div className="group relative">
             {/* 常驻细线：贴右上角排列，标题过多时裁掉多余部分，不压住正文 */}
             <div className="flex max-h-[70vh] flex-col items-end overflow-hidden py-2">
                 {barItems.map((item) => (

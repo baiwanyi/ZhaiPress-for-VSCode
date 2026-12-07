@@ -227,6 +227,8 @@ export type HostMethodName =
     | 'editor/annotations'
     | 'editor/change'
     | 'editor/chat/context'
+    | 'editor/chat/document'
+    | 'editor/copyDocument'
     | 'editor/openLink'
     | 'editor/query'
     | 'editor/query/abort'

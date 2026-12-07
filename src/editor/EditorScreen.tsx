@@ -35,7 +35,7 @@ import { useHeadingOutline } from './hooks/useHeadingOutline'
 import { useTrailingParagraph } from './hooks/useTrailingParagraph'
 import { AnnotationDialog } from './layout/AnnotationDialog'
 import { AnnotationPopover } from './layout/AnnotationPopover'
-import { HeadingNav } from './layout/HeadingNav'
+import { EditorSideTools } from './layout/EditorSideTools'
 import { QueryDialog } from './layout/QueryDialog'
 import { SearchPanel } from './layout/SearchPanel'
 import { SelectionToolbar } from './layout/SelectionToolbar'
@@ -84,8 +84,8 @@ export function EditorScreen(): JSX.Element {
     useEditorSelectionReport(editor, path)
     // 正文链接只在 Ctrl / Cmd + 点击时打开，按点击坐标反查链接 mark
     useEditorLinkClick(editor)
-    // 加入 AI 对话：请求前先 flush，行号换算与引用去重都在宿主侧
-    const { addToChat } = useEditorChatContext(flush)
+    // 加入 AI 对话与复制全文：请求前都先 flush，行号换算、引用去重与正文读取都在宿主侧
+    const { addToChat, addDocumentToChat, copyDocument } = useEditorChatContext(flush)
     // 批注目标：弹窗填写期间要保住引用文本与范围（弹窗夺焦后编辑器选区已经不可信）
     const [annotationTarget, setAnnotationTarget] = useState<{ quote: string; range: FrozenRange } | null>(null)
     // AI 解释的目标文本：选区工具条与块菜单共用同一条通道，弹窗不提供输入框
@@ -182,8 +182,17 @@ export function EditorScreen(): JSX.Element {
                     />
                 </div>
             </div>
-            {/* 大纲挂在滚动区之外：定位基准是 .zhai-editor，不会随正文滚走 */}
-            <HeadingNav items={outline} onSelect={handleOutlineSelect} />
+            {/* 侧边工具栏挂在滚动区之外：定位基准是 .zhai-editor，不会随正文滚走 */}
+            <EditorSideTools
+                items={outline}
+                onSelect={handleOutlineSelect}
+                onAddDocumentToChat={(): void => {
+                    void addDocumentToChat()
+                }}
+                onCopyDocument={(): void => {
+                    void copyDocument()
+                }}
+            />
             <WordCountBadge editor={editor} />
             <AnnotationDialog
                 isOpen={annotationTarget !== null}

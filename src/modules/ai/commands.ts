@@ -196,6 +196,36 @@ async function addEditorContextToChat(
 }
 
 /**
+ * 整篇加入对话：编辑器「添加到 AI 对话」按钮的宿主侧实现，不受选区影响。
+ * 与选区入口共用 createDocumentContextRef 的整篇上限校验、useScope 的会话对齐与 focusChatSection 的去向；
+ * 关键约束：整篇超过单次引用上限时直接拒绝并给出可执行建议，不能截半篇加入让模型基于残缺全文作答。
+ */
+export async function addDocumentToChat(
+    service: AiChatService,
+    router: WorkflowRouter,
+    document: vscode.TextDocument,
+): Promise<EditorChatContextResult> {
+    const { refs, rejected } = createDocumentContextRef(document)
+    if (rejected.length > 0) {
+        return { added: false, reason: rejected.join('；') }
+    }
+    service.useScope(readDocumentScope(router))
+    const result = service.addContexts(refs)
+    if (result.added.length === 0) {
+        return {
+            added: false,
+            reason:
+                result.duplicated > 0
+                    ? '该文档已在对话上下文中'
+                    : `上下文已达 ${MAX_CONTEXT_COUNT} 项上限，请先在面板中移除`,
+        }
+    }
+    const label = result.added[0]?.label
+    await focusChatSection(router)
+    return { added: true, label }
+}
+
+/**
  * 把一段引用文本加入宅对话上下文：编辑器块菜单「添加到 AI 对话」的宿主侧实现。
  * 行范围优先按块在原文中的字符区间换算，偏移过期（快照重建前）才退回按文本搜索——
  * 文本搜索对重复段落会定位到第一次出现，行号就不对；块偏移不会。

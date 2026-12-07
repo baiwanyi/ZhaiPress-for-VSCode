@@ -74,6 +74,9 @@ export type AddChatContext = (
     blockRange: { start: number; end: number } | null,
 ) => Promise<EditorChatContextResult>
 
+/** 整篇加入对话：顶部文档动作按钮调用，与按选区的 AddChatContext 分开注入，互不影响 */
+export type AddDocumentContext = (document: vscode.TextDocument) => Promise<EditorChatContextResult>
+
 /** 宿主缓存的选区快照：quote 用于在 Markdown 里定位，块序号仅作提示 */
 export interface EditorSelectionSnapshot {
     quote: string
@@ -120,6 +123,8 @@ export class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
         private readonly upload: UploadRoutes | null = null,
         /** 加入宅对话：块菜单把当前块追加为对话上下文，由 AI 层注入 */
         private readonly addChatContext: AddChatContext | null = null,
+        /** 整篇加入宅对话：顶部文档动作按钮调用，由 AI 层注入 */
+        private readonly addDocumentContext: AddDocumentContext | null = null,
     ) {}
 
     public async resolveCustomTextEditor(
@@ -523,6 +528,26 @@ export class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
                     this.readBlockRange(document, payload.blockIndex, payload.endBlockIndex),
                 )
                 await panel.webview.postMessage({ type: 'response', reqId, ok: true, payload: result })
+                return
+            }
+            // 顶部「添加到 AI 对话」：整篇文档定位与上限校验都在宿主侧，与选区入口同一套引用实现
+            if (method === 'editor/chat/document') {
+                if (this.addDocumentContext === null) {
+                    await this.respondError(panel, reqId, 'ai-unavailable', 'AI 通道尚未就绪')
+                    return
+                }
+                const result = await this.addDocumentContext(document)
+                await panel.webview.postMessage({ type: 'response', reqId, ok: true, payload: result })
+                return
+            }
+            // 顶部「复制全文」：正文以宿主 TextDocument 为准，避免 webview 富文本序列化后丢失 Markdown 原文
+            if (method === 'editor/copyDocument') {
+                await panel.webview.postMessage({
+                    type: 'response',
+                    reqId,
+                    ok: true,
+                    payload: { text: document.getText() },
+                })
                 return
             }
             // 打开正文里的链接：前端在 Ctrl/Cmd + 点击时发起，普通点击不会走到这里

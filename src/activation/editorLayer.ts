@@ -13,7 +13,7 @@ import { setRichInsertHandler, setRichRevealHandler, setRichSelectionReader } fr
 import type { RichSelectionSnapshot } from '@modules/editor/activeDocument'
 import type { AnnotationDatabase } from '@modules/editor/db/connection'
 import { MarkdownEditorProvider } from '@modules/editor/editorProvider'
-import type { AddChatContext, ChapterSnapshotWriter } from '@modules/editor/editorProvider'
+import type { AddChatContext, AddDocumentContext, ChapterSnapshotWriter } from '@modules/editor/editorProvider'
 import { openDocumentWith, readActiveTabUri } from '@modules/editor/openDocument'
 import type { EditorQueryDeps } from '@modules/editor/queryService'
 import type { UploadRoutes } from '@modules/upload/uploadRoutes'
@@ -36,6 +36,8 @@ export function assembleEditorLayer(
     upload: UploadRoutes | null = null,
     /** 加入宅对话：块菜单把当前块追加为对话上下文，AI 侧实现由入口注入 */
     addChatContext: AddChatContext | null = null,
+    /** 整篇加入宅对话：顶部文档动作按钮，AI 侧实现由入口注入 */
+    addDocumentContext: AddDocumentContext | null = null,
 ): MarkdownEditorProvider {
     const provider = new MarkdownEditorProvider(
         context.extensionUri,
@@ -44,6 +46,7 @@ export function assembleEditorLayer(
         query,
         upload,
         addChatContext,
+        addDocumentContext,
     )
     context.subscriptions.push(
         vscode.window.registerCustomEditorProvider(MarkdownEditorProvider.viewType, provider, {
