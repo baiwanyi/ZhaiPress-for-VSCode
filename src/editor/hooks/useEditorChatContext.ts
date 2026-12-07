@@ -21,6 +21,8 @@ export interface UseEditorChatContextResult {
     addToChat: (quote: string, blockIndex: number, endBlockIndex?: number) => Promise<void>
     /** 整篇加入对话：不依赖选区，整篇上限与去重由宿主判断 */
     addDocumentToChat: () => Promise<void>
+    /** 添加到 CodeBuddy 对话：宿主把当前文档作为上下文引用交给 CodeBuddy 扩展 */
+    sendToCodeBuddy: () => Promise<void>
     /** 复制全文：从宿主取 Markdown 原文后写入剪贴板 */
     copyDocument: () => Promise<void>
 }
@@ -72,6 +74,21 @@ export function useEditorChatContext(flush: () => Promise<boolean>): UseEditorCh
         }
     }, [flush])
 
+    /** 添加到 CodeBuddy：先 flush 再交给宿主，宿主把文档作为上下文引用加入而非提交消息 */
+    const sendToCodeBuddy = useCallback(async (): Promise<void> => {
+        try {
+            await flush()
+            const { sent: isSent } = await request<{ sent: boolean }>('editor/sendToCodeBuddy')
+            if (isSent) {
+                toastSuccess('已将文档添加到 CodeBuddy 对话上下文')
+                return
+            }
+            toastWarning('CodeBuddy 对话不可用，请确认已安装并登录 CodeBuddy 扩展')
+        } catch (reason) {
+            toastError(toHostErrorText(reason, '未能添加到 CodeBuddy 对话'))
+        }
+    }, [flush])
+
     /** 复制全文：正文以宿主 TextDocument 为准，flush 后再取，避免复制到防抖前的旧内容 */
     const copyDocument = useCallback(async (): Promise<void> => {
         try {
@@ -83,5 +100,5 @@ export function useEditorChatContext(flush: () => Promise<boolean>): UseEditorCh
         }
     }, [flush])
 
-    return { addToChat, addDocumentToChat, copyDocument }
+    return { addToChat, addDocumentToChat, sendToCodeBuddy, copyDocument }
 }

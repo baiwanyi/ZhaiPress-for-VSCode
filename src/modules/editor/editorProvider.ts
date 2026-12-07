@@ -95,6 +95,34 @@ async function resolveDocumentMarkdownUri(document: vscode.TextDocument, href: s
     }
 }
 
+/** CodeBuddy 扩展的「添加到对话」命令：把文件作为上下文引用加入，不提交消息 */
+const CODEBUDDY_ADD_TO_CHAT_COMMAND = 'tencentcloud.codingcopilot.addToChat'
+/** CodeBuddy 聊天视图：命令未注册时先聚焦触发扩展激活 */
+const CODEBUDDY_CHAT_VIEW = 'coding-copilot.webviews.chat.focus'
+
+/**
+ * 把当前文档作为上下文加入 CodeBuddy 对话。
+ * 复用约定：直接调用 CodeBuddy 扩展的 addToChat 并传 Uri，由其内部统一生成文件引用与上下文芯片，
+ * 不自己拼 fileInfos、不提交消息，避免与扩展的上下文模型漂移；
+ * 关键约束：命令未被注册时先聚焦聊天视图触发激活再试一次，仍不可用返回 false——
+ * 不把「命令不存在」当成添加成功，提示口径交给前端统一处理。
+ */
+async function addDocumentToCodeBuddyChat(uri: vscode.Uri): Promise<boolean> {
+    try {
+        await vscode.commands.executeCommand(CODEBUDDY_ADD_TO_CHAT_COMMAND, uri)
+        return true
+    } catch {
+        // 扩展未激活时命令尚未注册：聚焦聊天视图后重试一次
+        try {
+            await vscode.commands.executeCommand(CODEBUDDY_CHAT_VIEW)
+            await vscode.commands.executeCommand(CODEBUDDY_ADD_TO_CHAT_COMMAND, uri)
+            return true
+        } catch {
+            return false
+        }
+    }
+}
+
 /** 写回前留底：章节与其它 md 文档共用这一个入口，按结构化接口声明便于替身注入 */
 export interface ChapterSnapshotWriter {
     captureChapterBeforeWrite: (uri: vscode.Uri, content: string) => Promise<void>
@@ -585,6 +613,18 @@ export class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
                     ok: true,
                     payload: { text: document.getText() },
                 })
+                return
+            }
+            // 顶部「添加到 CodeBuddy 对话」：把当前文档作为上下文引用加入，不提交消息
+            if (method === 'editor/sendToCodeBuddy') {
+                const isAdded = await addDocumentToCodeBuddyChat(document.uri)
+                await panel.webview.postMessage({ type: 'response', reqId, ok: true, payload: { sent: isAdded } })
+                return
+            }
+            // 双击正文空白切回文本编辑器：复用同一文档的形态切换入口，先保存脏内容再换 tab
+            if (method === 'editor/openText') {
+                await openDocumentWith(document.uri, 'text')
+                await panel.webview.postMessage({ type: 'response', reqId, ok: true, payload: { opened: true } })
                 return
             }
             // 打开正文里的链接：前端在 Ctrl/Cmd + 点击时发起，普通点击不会走到这里

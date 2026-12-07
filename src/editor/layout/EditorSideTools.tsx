@@ -14,6 +14,7 @@ export interface EditorSideToolsProps {
     items: readonly HeadingItem[]
     onSelect: (item: HeadingItem) => void
     onAddDocumentToChat: () => void
+    onSendToCodeBuddy: () => void
     onCopyDocument: () => void
 }
 
@@ -21,11 +22,16 @@ export function EditorSideTools({
     items,
     onSelect,
     onAddDocumentToChat,
+    onSendToCodeBuddy,
     onCopyDocument,
 }: EditorSideToolsProps): JSX.Element {
     return (
         <div className="absolute right-4 top-4 z-10 flex flex-col items-end gap-2">
-            <DocumentActions onAddDocumentToChat={onAddDocumentToChat} onCopyDocument={onCopyDocument} />
+            <DocumentActions
+                onAddDocumentToChat={onAddDocumentToChat}
+                onSendToCodeBuddy={onSendToCodeBuddy}
+                onCopyDocument={onCopyDocument}
+            />
             <HeadingNav items={items} onSelect={onSelect} />
         </div>
     )

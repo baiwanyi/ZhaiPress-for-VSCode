@@ -12,6 +12,7 @@
  */
 import { EditorContent, useEditor } from '@tiptap/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { request } from '@shared/utils/bridge'
 import { preventContextMenu } from '@shared/utils/dom'
 import { AppToaster } from '@webview/components/AppToaster'
 import { toastError } from '@webview/components/Toast'
@@ -84,8 +85,8 @@ export function EditorScreen(): JSX.Element {
     useEditorSelectionReport(editor, path)
     // 正文链接只在 Ctrl / Cmd + 点击时打开，按点击坐标反查链接 mark
     useEditorLinkClick(editor)
-    // 加入 AI 对话与复制全文：请求前都先 flush，行号换算、引用去重与正文读取都在宿主侧
-    const { addToChat, addDocumentToChat, copyDocument } = useEditorChatContext(flush)
+    // 文档级动作：请求前都先 flush，行号换算、引用去重与正文读取都在宿主侧
+    const { addToChat, addDocumentToChat, sendToCodeBuddy, copyDocument } = useEditorChatContext(flush)
     // 批注目标：弹窗填写期间要保住引用文本与范围（弹窗夺焦后编辑器选区已经不可信）
     const [annotationTarget, setAnnotationTarget] = useState<{ quote: string; range: FrozenRange } | null>(null)
     // AI 解释的目标文本：选区工具条与块菜单共用同一条通道，弹窗不提供输入框
@@ -99,8 +100,13 @@ export function EditorScreen(): JSX.Element {
     const pageRef = useRef<HTMLDivElement | null>(null)
     // 段末批注弹层：点击委托、坐标测量、该块筛选与滚动收起都在 hook 内
     const annotationPopover = useAnnotationPopover(items, pageRef)
-    // 正文下方空白点击：在末尾续一行可写
-    const { handlePageMouseDown } = useTrailingParagraph(editor, pageRef)
+    // 正文下方空白：单击在末尾续行、双击切回文本编辑器；切换前先 flush 防抖输入
+    const { handlePageMouseDown, handlePageDoubleClick } = useTrailingParagraph(editor, pageRef, () => {
+        void (async (): Promise<void> => {
+            await flush()
+            await request('editor/openText')
+        })()
+    })
     // 右侧标题导航的数据源：只认顶层 heading
     const outline = useHeadingOutline(editor)
 
@@ -137,6 +143,7 @@ export function EditorScreen(): JSX.Element {
                     ref={pageRef}
                     className={EDITOR_PAGE_CLASS}
                     onMouseDownCapture={handlePageMouseDown}
+                    onDoubleClick={handlePageDoubleClick}
                     onClick={annotationPopover.handleContentClick}
                 >
                     <EditorContent editor={editor} />
@@ -188,6 +195,9 @@ export function EditorScreen(): JSX.Element {
                 onSelect={handleOutlineSelect}
                 onAddDocumentToChat={(): void => {
                     void addDocumentToChat()
+                }}
+                onSendToCodeBuddy={(): void => {
+                    void sendToCodeBuddy()
                 }}
                 onCopyDocument={(): void => {
                     void copyDocument()

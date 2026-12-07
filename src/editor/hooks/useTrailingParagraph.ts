@@ -1,23 +1,59 @@
 /**
- * 正文下方空白续行：点击页面底部空白时在文档末尾补一个空段落并落光标。
- * 复用约定：只依赖 editor 实例与版心容器引用，容器由调用方注入（块把手、表格工具共用同一个引用）。
- * 关键约束：只接管主键、命中空白容器本身、且落点低于最后一个块的点击——正文块内空隙交给 ProseMirror；
- * 末块是表格 / 图片时光标无处可写，必须先补段落才「点得进去」；
- * 接管后必须 preventDefault，否则 ProseMirror 还会按坐标把光标贴回最后一块。
+ * 编辑区空白手势：单击在正文下方续行，双击整片空白切回文本编辑器。
+ * 复用约定：只依赖 editor 实例与版心容器引用，容器由调用方注入（块把手、表格工具共用同一个引用）；
+ * 切回文本编辑器经回调交给宿主，本 hook 只负责命中判定与事件派发。
+ * 关键约束：双击热点按坐标判定，覆盖顶部标题带、正文右侧留白、正文下方空白三片区域——
+ * 只认点击目标是容器本身会让顶部与右侧全部落空（目标分别是标题节点与版心内层）；
+ * 单击续行仍要求落点低于最后一块，避免点右侧留白也凭空插入段落；
+ * 正文块内的点击（除顶部标题带）交给 ProseMirror 处理。
  */
 import { TextSelection } from '@tiptap/pm/state'
 import { useCallback } from 'react'
 import type { Editor } from '@tiptap/react'
 import type { MouseEvent, RefObject } from 'react'
-import { EDITOR_SCROLL_CLASS } from '../core/domContracts'
 
 export interface UseTrailingParagraphResult {
     handlePageMouseDown: (event: MouseEvent<HTMLDivElement>) => void
+    handlePageDoubleClick: (event: MouseEvent<HTMLDivElement>) => void
+}
+
+/** 内容区底部之下：正文下方空白，单击续行与双击共用 */
+function isBelowLastBlock(event: MouseEvent<HTMLDivElement>, editor: Editor): boolean {
+    const lastBlock = editor.view.dom.lastElementChild
+    return lastBlock !== null && event.clientY >= lastBlock.getBoundingClientRect().bottom
+}
+
+/**
+ * 双击切换热点：顶部标题带（首个块底部之上）、正文右侧留白（内容区右边缘之外）、正文下方空白。
+ * 关键约束：一律按坐标相对内容区判定，不要求点击目标恰好是空容器本身——
+ * 顶部红框落在标题节点上、右侧红框落在版心内层，只认容器会让两处热点全部失效。
+ */
+function isDoubleClickHotspot(
+    event: MouseEvent<HTMLDivElement>,
+    editor: Editor,
+    pageRef: RefObject<HTMLDivElement | null>,
+): boolean {
+    if (pageRef.current === null) {
+        return false
+    }
+    const rect = editor.view.dom.getBoundingClientRect()
+    const { clientX: x, clientY: y } = event
+    // 正文右侧留白：标题导航细线与表格加列按钮所在的一列
+    if (x > rect.right) {
+        return true
+    }
+    // 顶部标题带：首个块底部之上，含版心顶部留白与标题行
+    const firstBlock = editor.view.dom.firstElementChild
+    if (firstBlock !== null && y <= firstBlock.getBoundingClientRect().bottom) {
+        return true
+    }
+    return isBelowLastBlock(event, editor)
 }
 
 export function useTrailingParagraph(
     editor: Editor | null,
     pageRef: RefObject<HTMLDivElement | null>,
+    onOpenText?: () => void,
 ): UseTrailingParagraphResult {
     /**
      * 续行到文档末尾：末尾已有空段落时只把光标放进去，否则补一个空段落再落光标。
@@ -45,8 +81,8 @@ export function useTrailingParagraph(
     }, [editor])
 
     /**
-     * 正文下方空白点击：在末尾续一行可写。
-     * 只接管「命中空白容器本身」且落点低于最后一个块的点击——正文块内的空隙交给 ProseMirror，
+     * 正文下方空白单击：在末尾续一行可写。
+     * 只接管落点低于最后一个块的点击——右侧留白、块内空隙交给 ProseMirror，
      * 浮动工具（表格加号、块把手、菜单）的点击命中它们自己的元素，不会被这里拦掉。
      */
     const handlePageMouseDown = useCallback(
@@ -58,25 +94,29 @@ export function useTrailingParagraph(
             if (editor === null || editor.isDestroyed || !editor.isEditable) {
                 return
             }
-            const target = event.target
-            const page = pageRef.current
-            if (!(target instanceof Element) || page === null) {
-                return
-            }
-            const content = editor.view.dom
-            const isBlankHost = target === content || target === page || target.classList.contains(EDITOR_SCROLL_CLASS)
-            if (!isBlankHost) {
-                return
-            }
-            const lastBlock = content.lastElementChild
-            if (lastBlock === null || event.clientY < lastBlock.getBoundingClientRect().bottom) {
+            if (!isBelowLastBlock(event, editor)) {
                 return
             }
             event.preventDefault()
             appendTrailingParagraph()
         },
-        [appendTrailingParagraph, editor, pageRef],
+        [appendTrailingParagraph, editor],
     )
 
-    return { handlePageMouseDown }
+    /** 编辑区空白双击：切回文本编辑器，由调用方经宿主命令完成形态切换 */
+    const handlePageDoubleClick = useCallback(
+        (event: MouseEvent<HTMLDivElement>): void => {
+            if (event.button !== 0 || onOpenText === undefined || editor === null) {
+                return
+            }
+            if (!isDoubleClickHotspot(event, editor, pageRef)) {
+                return
+            }
+            event.preventDefault()
+            onOpenText()
+        },
+        [editor, onOpenText, pageRef],
+    )
+
+    return { handlePageMouseDown, handlePageDoubleClick }
 }

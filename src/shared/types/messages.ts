@@ -229,6 +229,8 @@ export type HostMethodName =
     | 'editor/chat/context'
     | 'editor/chat/document'
     | 'editor/copyDocument'
+    | 'editor/sendToCodeBuddy'
+    | 'editor/openText'
     | 'editor/openLink'
     | 'editor/openLocalMarkdown'
     | 'editor/query'
