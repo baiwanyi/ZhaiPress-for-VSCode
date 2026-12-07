@@ -8,7 +8,7 @@
  */
 import { getMarkRange } from '@tiptap/core'
 import { Bold, Italic, Link2, Strikethrough } from 'lucide-react'
-import { normalizeHref } from '@shared/utils/url'
+import { isLocalMarkdownHref, normalizeHref } from '@shared/utils/url'
 import type { ChainedCommands, Editor } from '@tiptap/core'
 import type { LucideIcon } from 'lucide-react'
 
@@ -133,7 +133,7 @@ export function toEditableHref(href: string): string {
 export const LINK_INPUT_MAX_LENGTH = 2048
 
 /**
- * 自带前缀的形态：完整协议、站内绝对路径、锚点，或以 `./` / `../` 起头的相对路径。
+ * 自带前缀的形态：完整协议、站内绝对路径、锚点，或以 `./` / `../` 起头的相对路径，以及工作区内 Markdown 相对路径。
  * 末尾的 `\.{1,2}\/` 必须与 shared/utils/url 的 RELATIVE_HREF_PATTERN 同口径——
  * 这里放宽成「以点开头」的话，`.example.com` 会被判成自带前缀（隐藏 https:// 显示），
  * 实际写入却按裸域名补成 `https://.example.com`。
@@ -145,7 +145,7 @@ const HREF_OWN_PREFIX = /^(?:[a-z][a-z0-9+.-]*:|\/|#|\.{1,2}\/)/iu
  * 与 toEditableHref 互为正反——回填时剥前缀、展示时判前缀，两半必须守同一条规则。
  */
 export function hasOwnHrefPrefix(value: string): boolean {
-    return HREF_OWN_PREFIX.test(value)
+    return HREF_OWN_PREFIX.test(value) || isLocalMarkdownHref(value)
 }
 
 /**

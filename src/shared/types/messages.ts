@@ -230,6 +230,7 @@ export type HostMethodName =
     | 'editor/chat/document'
     | 'editor/copyDocument'
     | 'editor/openLink'
+    | 'editor/openLocalMarkdown'
     | 'editor/query'
     | 'editor/query/abort'
     | 'editor/query/history'

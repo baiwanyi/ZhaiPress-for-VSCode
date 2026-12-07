@@ -9,7 +9,7 @@
 import * as vscode from 'vscode'
 import { resolveStorageRoot } from '@modules/common/config'
 import { logger } from '@modules/common/logger'
-import { toStorageFsPath } from '@modules/common/storagePath'
+import { buildStorageUri, toSafeSegments, toStorageFsPath } from '@modules/common/storagePath'
 import { buildWebviewHtml } from '@modules/common/webviewHtml'
 import { postWebviewMessage } from '@modules/common/webviewPost'
 import {
@@ -26,6 +26,7 @@ import {
     isAnnotationIdRequest,
     isEditorChangeRequest,
     isEditorChatContextRequest,
+    isEditorOpenLocalMarkdownRequest,
     isEditorQueryAbortRequest,
     isEditorQueryRequest,
     isEditorSelectionRequest,
@@ -42,7 +43,7 @@ import { isRequestMessage } from '@shared/types/messages'
 import { parseOpenableUrl } from '@shared/utils/url'
 import { clearRichDocument, reportRichDocument } from './activeDocument'
 import { buildEdits, readEditorSnapshot } from './editorDocService'
-import { RICH_EDITOR_VIEW_TYPE } from './openDocument'
+import { openDocumentWith, RICH_EDITOR_VIEW_TYPE } from './openDocument'
 import { listRecentQueries } from './queryRepository'
 import { runEditorQuery } from './queryService'
 import type { EditorQueryDeps } from './queryService'
@@ -56,6 +57,33 @@ import type Database from 'better-sqlite3'
 function readOpenableUrl(payload: unknown): string | null {
     const value = typeof payload === 'object' && payload !== null ? (payload as { url?: unknown }).url : undefined
     return typeof value === 'string' ? parseOpenableUrl(value) : null
+}
+
+/**
+ * 把正文里的本地 Markdown 链接解析成工作区内的文档 Uri。
+ * 基准固定为第一个工作区根：写作时正文里的 docs/development.md 指向项目文档，而非笔记存储根；
+ * 关键约束：先剥掉 # 锚点，再经 toSafeSegments 拒绝上跳、盘符与反斜杠，最后复核落点仍在工作区内；
+ * 文件缺失或不是普通文件都返回 null，由协议层回执「文档不存在」，不替用户新建空文件。
+ */
+async function resolveWorkspaceMarkdownUri(href: string): Promise<vscode.Uri | null> {
+    const root = vscode.workspace.workspaceFolders?.[0]?.uri
+    if (root === undefined || root.scheme !== 'file') {
+        return null
+    }
+    const pathPart = href.split('#', 1)[0] ?? ''
+    let segments: string[]
+    try {
+        segments = toSafeSegments(pathPart, '文档链接')
+    } catch {
+        return null
+    }
+    const uri = buildStorageUri(root, segments)
+    try {
+        const stat = await vscode.workspace.fs.stat(uri)
+        return (stat.type & vscode.FileType.File) !== 0 ? uri : null
+    } catch {
+        return null
+    }
 }
 
 /** 写回前留底：章节与其它 md 文档共用这一个入口，按结构化接口声明便于替身注入 */
@@ -559,6 +587,21 @@ export class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
                 }
                 const isOpened = await vscode.env.openExternal(vscode.Uri.parse(url))
                 await panel.webview.postMessage({ type: 'response', reqId, ok: true, payload: { opened: isOpened } })
+                return
+            }
+            // 打开本地 Markdown 链接：按工作区根解析并用宅写作编辑器打开，已打开则直接切到该标签
+            if (method === 'editor/openLocalMarkdown') {
+                if (!isEditorOpenLocalMarkdownRequest(payload)) {
+                    await this.respondError(panel, reqId, 'invalid-payload', '本地文档链接参数非法')
+                    return
+                }
+                const target = await resolveWorkspaceMarkdownUri(payload.href)
+                if (target === null) {
+                    await this.respondError(panel, reqId, 'not-found', '链接指向的工作区文档不存在')
+                    return
+                }
+                await openDocumentWith(target, 'rich')
+                await panel.webview.postMessage({ type: 'response', reqId, ok: true, payload: { opened: true } })
                 return
             }
             // 选区上报：前端节流后推来，宿主只做缓存与路径校验，供选区引用与写回定位使用

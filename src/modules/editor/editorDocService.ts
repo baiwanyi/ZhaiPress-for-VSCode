@@ -6,11 +6,14 @@
  * 关键约束：不再做整篇白名单判定，任何文档都以可编辑状态打开——只读会让链接、划线、
  * 甚至回车都失效，用户只会觉得编辑器坏了；管线渲染不出的节点（原始 HTML、指令、扩展语法）
  * 一律转义成纯文本段落，既不设只读也不显示源码块标识，保证块数与内容始终可对齐；
+ * 软换行在 mdast 里是文本节点内的 \n，会被浏览器折叠成空格——渲染前拆成 break 节点显示 <br>，
+ * 回写时再还原为 \n，保证「多行元信息」按源码分行显示且未编辑块原文不变；
  * 依赖体量大（unified 全家桶），首次使用时动态加载，激活期不承担这份开销。
  */
+import { SKIP, visit } from 'unist-util-visit'
 import { splitFrontmatter } from '@shared/markdown/core/frontmatter'
 import type { EditorBlock, EditorBlockChange, EditorDocSnapshot } from '@shared/types/editor'
-import type { Link, Parent, Root as MdastRoot } from 'mdast'
+import type { Break, Link, Parent, Root as MdastRoot, Text } from 'mdast'
 import type rehypeParse from 'rehype-parse'
 import type rehypeRemark from 'rehype-remark'
 import type rehypeStringify from 'rehype-stringify'
@@ -123,6 +126,49 @@ function demoteAutolinkLiterals(node: Parent, source: string): void {
     }
 }
 
+/**
+ * 软换行显形：mdast 把单个 \n 留在 text 节点里，remark-rehype 原样输出后浏览器会折叠成空格。
+ * 渲染前把文本节点按 \n 拆开、中间插入 break 节点，TipTap 因此看到 <br> 并按源码分行显示。
+ * 关键约束：只在文本节点内拆分，不改块的起止偏移；空片段不生成节点，避免多出空行。
+ */
+function expandSoftBreaks(): (tree: MdastRoot) => void {
+    return (tree: MdastRoot): void => {
+        visit(tree, 'text', (node, index, parent) => {
+            if (parent === undefined || index === undefined || !node.value.includes('\n')) {
+                return
+            }
+            const parts = node.value.split('\n')
+            const replacement: Array<Break | Text> = []
+            parts.forEach((part, partIndex) => {
+                if (partIndex > 0) {
+                    replacement.push({ type: 'break' })
+                }
+                if (part.length > 0) {
+                    replacement.push({ type: 'text', value: part })
+                }
+            })
+            parent.children.splice(index, 1, ...replacement)
+            return [SKIP, index + replacement.length]
+        })
+    }
+}
+
+/**
+ * 软换行还原：回写时把 <br> 转回的 break 节点换回文本里的 \n，保持 Markdown 源码形态不变。
+ * 关键约束：只处理 break，不合并相邻文本节点——块原文按偏移整段替换，节点边界不影响落盘结果。
+ */
+function collapseSoftBreaks(): (tree: MdastRoot) => void {
+    return (tree: MdastRoot): void => {
+        visit(tree, 'break', (_node, index, parent) => {
+            if (parent === undefined || index === undefined) {
+                return
+            }
+            parent.children.splice(index, 1, { type: 'text', value: '\n' })
+            return [SKIP, index + 1]
+        })
+    }
+}
+
 /** HTML 转义：纯文本兜底要把原文原样显示，不能让内容被当作标签解析 */
 function escapeHtml(value: string): string {
     return value.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;')
@@ -207,7 +253,8 @@ export async function readEditorSnapshot(text: string, version: number, path: st
     const frontmatterLines = countFrontmatterLines(frontmatter)
     const parser = loaded.unified().use(loaded.remarkParse).use(loaded.remarkGfm)
     const root: MdastRoot = parser.parse(body)
-    const toHtml = loaded.unified().use(loaded.remarkRehype).use(loaded.rehypeStringify)
+    // 软换行显形必须在 remark-rehype 之前：先拆成 break 节点，再输出 <br>
+    const toHtml = loaded.unified().use(expandSoftBreaks).use(loaded.remarkRehype).use(loaded.rehypeStringify)
     const blocks: EditorBlock[] = []
     for (const node of root.children) {
         const start = node.position?.start.offset
@@ -281,6 +328,8 @@ export async function buildEdits(text: string, ranges: readonly EditorBlockChang
         .unified()
         .use(loaded.rehypeParse, { fragment: true })
         .use(loaded.rehypeRemark)
+        // 渲染时拆出的 <br> 在这里还原成 \n，避免编辑过的块把软换行写成反斜杠硬换行
+        .use(collapseSoftBreaks)
         // remark-gfm 必须挂上：删除线（Strike 渲染成 <s>）会转成 mdast 的 delete 节点，
         // 没有 GFM 的 stringify 扩展就会抛 `Cannot handle unknown node 'delete'`，
         // 含删除线的块一旦编辑就整块回写失败

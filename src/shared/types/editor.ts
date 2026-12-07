@@ -7,6 +7,7 @@
  * 块下标只在同一版本内有效，插入 / 删除块会让后续下标整体位移，故回写一律带 start/end。
  */
 import { isFiniteNumber, isNonNegativeInteger } from '@shared/utils/typeGuards'
+import { isLocalMarkdownHref } from '@shared/utils/url'
 
 /** 一个顶层块的渲染结果：html 供 TipTap 输入，start/end 为全文偏移，回写时替换该区间 */
 export interface EditorBlock {
@@ -145,6 +146,23 @@ export function isEditorChatContextRequest(input: unknown): input is EditorChatC
         (request.blockIndex === undefined || isNonNegativeInteger(request.blockIndex)) &&
         (request.endBlockIndex === undefined || isNonNegativeInteger(request.endBlockIndex))
     )
+}
+
+/**
+ * 打开本地 Markdown 请求：href 为工作区根相对路径（可带 # 锚点）。
+ * 不接受路径入参由 webview 指定绝对路径，宿主按工作区根解析并复核越界与文件存在性。
+ */
+export interface EditorOpenLocalMarkdownRequest {
+    href: string
+}
+
+/** 收窄打开本地文档请求：只认本地 md 相对写法，绝对路径与协议地址交给 editor/openLink */
+export function isEditorOpenLocalMarkdownRequest(input: unknown): input is EditorOpenLocalMarkdownRequest {
+    if (typeof input !== 'object' || input === null) {
+        return false
+    }
+    const value = input as { href?: unknown }
+    return typeof value.href === 'string' && isLocalMarkdownHref(value.href)
 }
 
 /** 加入对话结果：added 为 false 时 reason 说明重复、超限或定位失败，前端据此提示 */
