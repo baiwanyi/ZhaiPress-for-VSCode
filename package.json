@@ -96,7 +96,12 @@
             },
             {
                 "command": "zhai.ai.addToChat",
-                "title": "添加到宅对话",
+                "title": "添加到 AI 对话",
+                "category": "宅写作"
+            },
+            {
+                "command": "zhai.note.saveSelection",
+                "title": "保存到笔记",
                 "category": "宅写作"
             },
             {
@@ -156,12 +161,35 @@
                 "category": "宅写作"
             }
         ],
+        "submenus": [
+            {
+                "id": "zhai.chatSubmenu",
+                "label": "宅写作"
+            }
+        ],
         "menus": {
             "editor/context": [
                 {
-                    "command": "zhai.ai.addToChat",
-                    "group": "zhai@1",
+                    "submenu": "zhai.chatSubmenu",
+                    "group": "0_0_zhai@1",
                     "when": "editorTextFocus && !editorReadonly && !inDiffEditor"
+                }
+            ],
+            "explorer/context": [
+                {
+                    "submenu": "zhai.chatSubmenu",
+                    "group": "1_0_zhai@1",
+                    "when": "resourceScheme == file && !explorerResourceIsFolder"
+                }
+            ],
+            "zhai.chatSubmenu": [
+                {
+                    "command": "zhai.ai.addToChat",
+                    "group": "zhai@1"
+                },
+                {
+                    "command": "zhai.note.saveSelection",
+                    "group": "zhai@2"
                 }
             ],
             "editor/title": [
