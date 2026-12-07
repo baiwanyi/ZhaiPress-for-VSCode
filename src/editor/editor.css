@@ -426,7 +426,7 @@
 }
 
 :is(.zhai-markdown, .zhai-editor-content) li {
-    margin: 0.25em 0;
+    margin: 0 0 1em;
     font-weight: 400;
 }
 

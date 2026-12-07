@@ -6,14 +6,13 @@
  * 关键约束：不再做整篇白名单判定，任何文档都以可编辑状态打开——只读会让链接、划线、
  * 甚至回车都失效，用户只会觉得编辑器坏了；管线渲染不出的节点（原始 HTML、指令、扩展语法）
  * 一律转义成纯文本段落，既不设只读也不显示源码块标识，保证块数与内容始终可对齐；
- * 软换行在 mdast 里是文本节点内的 \n，会被浏览器折叠成空格——渲染前拆成 break 节点显示 <br>，
- * 回写时再还原为 \n，保证「多行元信息」按源码分行显示且未编辑块原文不变；
+ * 软换行在 mdast 里是文本节点内的 \n，会被浏览器折叠成空格——渲染时按行拆成多个顶层块，
+ * 每行一个 <p>，块偏移只覆盖该行文本、不含行间 \n，因此回写未编辑块仍能逐行对齐原文；
  * 依赖体量大（unified 全家桶），首次使用时动态加载，激活期不承担这份开销。
  */
-import { SKIP, visit } from 'unist-util-visit'
 import { splitFrontmatter } from '@shared/markdown/core/frontmatter'
 import type { EditorBlock, EditorBlockChange, EditorDocSnapshot } from '@shared/types/editor'
-import type { Break, Link, Parent, Root as MdastRoot, Text } from 'mdast'
+import type { Link, Parent, PhrasingContent, Root as MdastRoot } from 'mdast'
 import type rehypeParse from 'rehype-parse'
 import type rehypeRemark from 'rehype-remark'
 import type rehypeStringify from 'rehype-stringify'
@@ -127,46 +126,39 @@ function demoteAutolinkLiterals(node: Parent, source: string): void {
 }
 
 /**
- * 软换行显形：mdast 把单个 \n 留在 text 节点里，remark-rehype 原样输出后浏览器会折叠成空格。
- * 渲染前把文本节点按 \n 拆开、中间插入 break 节点，TipTap 因此看到 <br> 并按源码分行显示。
- * 关键约束：只在文本节点内拆分，不改块的起止偏移；空片段不生成节点，避免多出空行。
+ * 把单个顶层段落按软换行切成多行：每行独立成一个 paragraph 节点与独立块偏移。
+ * 关键约束：块区间只覆盖该行的可见文本，行间的 \n 不属于任何块——回写替换单行时原文换行仍在；
+ * 只在「段落含文本节点内 \n」时拆分，标题、列表、表格等顶层节点的内部结构不碰。
  */
-function expandSoftBreaks(): (tree: MdastRoot) => void {
-    return (tree: MdastRoot): void => {
-        visit(tree, 'text', (node, index, parent) => {
-            if (parent === undefined || index === undefined || !node.value.includes('\n')) {
-                return
-            }
-            const parts = node.value.split('\n')
-            const replacement: Array<Break | Text> = []
-            parts.forEach((part, partIndex) => {
-                if (partIndex > 0) {
-                    replacement.push({ type: 'break' })
-                }
-                if (part.length > 0) {
-                    replacement.push({ type: 'text', value: part })
-                }
-            })
-            parent.children.splice(index, 1, ...replacement)
-            return [SKIP, index + replacement.length]
-        })
+function splitParagraphLines(
+    node: Parent & { type: 'paragraph' },
+    body: string,
+    parseLine: (part: string) => MdastRoot,
+): Array<{ lines: PhrasingContent[]; start: number; end: number }> | null {
+    const nodeStart = node.position?.start.offset
+    const nodeEnd = node.position?.end.offset
+    if (nodeStart === undefined || nodeEnd === undefined) {
+        return null
     }
-}
-
-/**
- * 软换行还原：回写时把 <br> 转回的 break 节点换回文本里的 \n，保持 Markdown 源码形态不变。
- * 关键约束：只处理 break，不合并相邻文本节点——块原文按偏移整段替换，节点边界不影响落盘结果。
- */
-function collapseSoftBreaks(): (tree: MdastRoot) => void {
-    return (tree: MdastRoot): void => {
-        visit(tree, 'break', (_node, index, parent) => {
-            if (parent === undefined || index === undefined) {
-                return
-            }
-            parent.children.splice(index, 1, { type: 'text', value: '\n' })
-            return [SKIP, index + 1]
-        })
+    const raw = body.slice(nodeStart, nodeEnd)
+    const parts = raw.split('\n')
+    if (parts.length < 2) {
+        return null
     }
+    const result: Array<{ lines: PhrasingContent[]; start: number; end: number }> = []
+    let cursor = nodeStart
+    for (const part of parts) {
+        const lineRoot: MdastRoot = parseLine(part)
+        const children: PhrasingContent[] = []
+        for (const child of lineRoot.children) {
+            if (child.type === 'paragraph') {
+                children.push(...child.children)
+            }
+        }
+        result.push({ lines: children, start: cursor, end: cursor + part.length })
+        cursor += part.length + 1
+    }
+    return result
 }
 
 /** HTML 转义：纯文本兜底要把原文原样显示，不能让内容被当作标签解析 */
@@ -253,9 +245,17 @@ export async function readEditorSnapshot(text: string, version: number, path: st
     const frontmatterLines = countFrontmatterLines(frontmatter)
     const parser = loaded.unified().use(loaded.remarkParse).use(loaded.remarkGfm)
     const root: MdastRoot = parser.parse(body)
-    // 软换行显形必须在 remark-rehype 之前：先拆成 break 节点，再输出 <br>
-    const toHtml = loaded.unified().use(expandSoftBreaks).use(loaded.remarkRehype).use(loaded.rehypeStringify)
+    const toHtml = loaded.unified().use(loaded.remarkRehype).use(loaded.rehypeStringify)
     const blocks: EditorBlock[] = []
+    const renderHtml = (children: PhrasingContent[]): string => {
+        if (children.length === 0) {
+            return ''
+        }
+        return toHtml
+            .stringify(toHtml.runSync({ type: 'root', children: [{ type: 'paragraph', children }] }))
+            .toString()
+            .trim()
+    }
     for (const node of root.children) {
         const start = node.position?.start.offset
         const end = node.position?.end.offset
@@ -267,6 +267,29 @@ export async function readEditorSnapshot(text: string, version: number, path: st
             demoteAutolinkLiterals(node, body)
         }
         const raw = body.slice(start, end)
+        const startLine = frontmatterLines + (node.position?.start.line ?? 1)
+        const endLine = frontmatterLines + (node.position?.end.line ?? node.position?.start.line ?? 1)
+        // 段落内的软换行拆成多个块：每行一个 <p>，块区间只覆盖该行文本、不含行间 \n
+        if (node.type === 'paragraph') {
+            const split = splitParagraphLines(node, body, (part) => parser.parse(part))
+            if (split !== null) {
+                split.forEach((line, lineIndex) => {
+                    let html = renderHtml(line.lines)
+                    if (html.length === 0) {
+                        html = toPlainTextHtml(body.slice(line.start, line.end))
+                    }
+                    const lineNumber = startLine + lineIndex
+                    blocks.push({
+                        html,
+                        start: offset + line.start,
+                        end: offset + line.end,
+                        startLine: lineNumber,
+                        endLine: lineNumber,
+                    })
+                })
+                continue
+            }
+        }
         let html: string
         try {
             html = adaptTableHtml(
@@ -289,8 +312,6 @@ export async function readEditorSnapshot(text: string, version: number, path: st
         }
         // 行号补上 frontmatter 占用行：编辑器不显示行号，这份行号只服务「加入 AI 对话」的引用行范围，
         // 必须与文本编辑器的行号逐行对上
-        const startLine = frontmatterLines + (node.position?.start.line ?? 1)
-        const endLine = frontmatterLines + (node.position?.end.line ?? node.position?.start.line ?? 1)
         blocks.push({ html, start: offset + start, end: offset + end, startLine, endLine })
     }
     // 不再做整篇白名单判定：编辑器始终可编辑，语法能否往返由回写后的自检兜底。
@@ -328,8 +349,6 @@ export async function buildEdits(text: string, ranges: readonly EditorBlockChang
         .unified()
         .use(loaded.rehypeParse, { fragment: true })
         .use(loaded.rehypeRemark)
-        // 渲染时拆出的 <br> 在这里还原成 \n，避免编辑过的块把软换行写成反斜杠硬换行
-        .use(collapseSoftBreaks)
         // remark-gfm 必须挂上：删除线（Strike 渲染成 <s>）会转成 mdast 的 delete 节点，
         // 没有 GFM 的 stringify 扩展就会抛 `Cannot handle unknown node 'delete'`，
         // 含删除线的块一旦编辑就整块回写失败
@@ -419,11 +438,12 @@ export async function buildEdits(text: string, ranges: readonly EditorBlockChang
             continue
         }
         const markdown = parts.join('\n\n')
-        // 块与块之间靠空行分隔：插入点两侧缺少空行时必须补上，否则新块会和相邻段落粘成一段
+        // 块边界只要原文已有换行就不再补：普通段落靠空行、软换行拆出的块靠单换行，两者都应原样保留；
+        // 只有紧邻文本（插入点两侧没有换行）才补空行，避免新块与相邻段落粘成一段
         const before = text.slice(0, range.start)
         const after = text.slice(range.end)
-        const leading = range.start > 0 && !before.endsWith('\n\n') ? '\n\n' : ''
-        const trailing = range.end < text.length && !after.startsWith('\n\n') ? '\n\n' : ''
+        const leading = range.start > 0 && !before.endsWith('\n') ? '\n\n' : ''
+        const trailing = range.end < text.length && !after.startsWith('\n') ? '\n\n' : ''
         edits.push({ start: range.start, end: range.end, text: `${leading}${markdown}${trailing}` })
     }
     // 从后往前应用：前面的偏移才不会被后面的替换推走

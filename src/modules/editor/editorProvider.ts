@@ -6,6 +6,7 @@
  * 回写前必须比对 version，过期请求一律返回 stale 并重推快照，禁止用旧内容覆盖外部修改；
  * 自己写回引起的 onDidChangeTextDocument 要按版本跳过，否则会把 webview 输入打回去形成回声。
  */
+import * as path from 'node:path'
 import * as vscode from 'vscode'
 import { resolveStorageRoot } from '@modules/common/config'
 import { logger } from '@modules/common/logger'
@@ -60,17 +61,21 @@ function readOpenableUrl(payload: unknown): string | null {
 }
 
 /**
- * 把正文里的本地 Markdown 链接解析成工作区内的文档 Uri。
- * 基准固定为第一个工作区根：写作时正文里的 docs/development.md 指向项目文档，而非笔记存储根；
- * 关键约束：先剥掉 # 锚点，再经 toSafeSegments 拒绝上跳、盘符与反斜杠，最后复核落点仍在工作区内；
+ * 把正文里的本地 Markdown 链接解析成目标文档 Uri。
+ * 基准固定为当前文档所在目录：docs/... 这类相对路径就是相对写下它的文档，与工作区归属无关；
+ * remark-rehype 会把中文路径编码成 %xx，先解码再切片段，否则拼出的文件名根本不存在。
+ * 关键约束：先剥掉 # 锚点并解码，再经 toSafeSegments 拒绝上跳、盘符与反斜杠，最后复核落点仍在基准内；
  * 文件缺失或不是普通文件都返回 null，由协议层回执「文档不存在」，不替用户新建空文件。
  */
-async function resolveWorkspaceMarkdownUri(href: string): Promise<vscode.Uri | null> {
-    const root = vscode.workspace.workspaceFolders?.[0]?.uri
-    if (root === undefined || root.scheme !== 'file') {
+async function resolveDocumentMarkdownUri(document: vscode.TextDocument, href: string): Promise<vscode.Uri | null> {
+    const root = vscode.Uri.file(path.dirname(document.uri.fsPath))
+    const rawPath = href.split('#', 1)[0] ?? ''
+    let pathPart: string
+    try {
+        pathPart = decodeURIComponent(rawPath)
+    } catch {
         return null
     }
-    const pathPart = href.split('#', 1)[0] ?? ''
     let segments: string[]
     try {
         segments = toSafeSegments(pathPart, '文档链接')
@@ -78,6 +83,10 @@ async function resolveWorkspaceMarkdownUri(href: string): Promise<vscode.Uri | n
         return null
     }
     const uri = buildStorageUri(root, segments)
+    const relative = path.relative(root.fsPath, uri.fsPath)
+    if (relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+        return null
+    }
     try {
         const stat = await vscode.workspace.fs.stat(uri)
         return (stat.type & vscode.FileType.File) !== 0 ? uri : null
@@ -589,15 +598,15 @@ export class MarkdownEditorProvider implements vscode.CustomTextEditorProvider {
                 await panel.webview.postMessage({ type: 'response', reqId, ok: true, payload: { opened: isOpened } })
                 return
             }
-            // 打开本地 Markdown 链接：按工作区根解析并用宅写作编辑器打开，已打开则直接切到该标签
+            // 打开本地 Markdown 链接：按当前文档相对路径解析并用宅写作编辑器打开，已打开则直接切到该标签
             if (method === 'editor/openLocalMarkdown') {
                 if (!isEditorOpenLocalMarkdownRequest(payload)) {
                     await this.respondError(panel, reqId, 'invalid-payload', '本地文档链接参数非法')
                     return
                 }
-                const target = await resolveWorkspaceMarkdownUri(payload.href)
+                const target = await resolveDocumentMarkdownUri(document, payload.href)
                 if (target === null) {
-                    await this.respondError(panel, reqId, 'not-found', '链接指向的工作区文档不存在')
+                    await this.respondError(panel, reqId, 'not-found', '链接指向的文档不存在')
                     return
                 }
                 await openDocumentWith(target, 'rich')
