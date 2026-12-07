@@ -19,10 +19,10 @@ export interface DocumentActionsProps {
 
 export function DocumentActions({ onAddDocumentToChat, onCopyDocument }: DocumentActionsProps): JSX.Element {
     return (
-        <div className="flex items-center -mr-3">
+        <div className="flex items-center -mr-2">
             <Button
                 variant="ghost"
-                size="icon-sm"
+                size="icon-xs"
                 className={ACTION_BUTTON_CLASS}
                 tooltip="添加到 AI 对话"
                 aria-label="添加到 AI 对话"
@@ -32,7 +32,7 @@ export function DocumentActions({ onAddDocumentToChat, onCopyDocument }: Documen
             </Button>
             <Button
                 variant="ghost"
-                size="icon-sm"
+                size="icon-xs"
                 className={ACTION_BUTTON_CLASS}
                 tooltip="复制全文"
                 aria-label="复制全文"
